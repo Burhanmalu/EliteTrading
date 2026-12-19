@@ -22,7 +22,15 @@ export interface PdfQuotationData {
   validUntil?: Date | string | null;
   referenceNumber?: string | null;
   salesperson?: string | null;
+  companyBrand?: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  customerEmail?: string | null;
+  customerAddress?: string | null;
+  siteName?: string | null;
   siteLocation: string;
+  siteContactPerson?: string | null;
+  siteContactNumber?: string | null;
   remarks?: string | null;
   status: string;
   gstPercent: number;
@@ -41,7 +49,7 @@ export interface PdfQuotationData {
   gstAmount: number;
   grandTotal: number;
   termsText?: string | null;
-  customer: {
+  customer?: {
     name: string;
     contactPerson: string;
     mobile: string;
@@ -50,7 +58,7 @@ export interface PdfQuotationData {
     city?: string | null;
     state?: string | null;
     gstNumber?: string | null;
-  };
+  } | null;
   project?: {
     name: string;
     siteName?: string | null;
@@ -94,6 +102,7 @@ export interface PdfQuotationData {
 }
 
 export interface PdfCompanyData {
+  companyKey?: string | null;
   companyName: string;
   tagline: string;
   website: string;
@@ -102,9 +111,19 @@ export interface PdfCompanyData {
   address: string;
   gstNumber: string;
   logoUrl?: string | null;
+  defaultTermsText?: string | null;
   bankName?: string | null;
   bankAccountNumber?: string | null;
   bankIfsc?: string | null;
+  branchName?: string | null;
+  pdfHeaderLogoUrl?: string | null;
+  pdfCompanyName?: string | null;
+  pdfCompanyAddress?: string | null;
+  pdfFooterText?: string | null;
+  authorizedSignatory?: string | null;
+  signatureImageUrl?: string | null;
+  stampImageUrl?: string | null;
+  pdfPrimaryColor?: string | null;
 }
 
 export async function generateQuotationPdfBuffer(
@@ -132,63 +151,157 @@ export async function generateQuotationPdfBuffer(
     const MARGIN = 32;
     const CONTENT_W = PAGE_W - MARGIN * 2; // 531.28
 
-    const NAVY = "#173D30"; // Deep Forest Green
-    const SLATE_DARK = "#25382E"; // Primary Text
-    const SLATE_MID = "#718075"; // Secondary Text
-    const SLATE_LIGHT = "#F3F0E3"; // Warm Ivory
-    const BORDER = "#DDE4DA"; // Sage Border
-    const ACCENT = "#294C3B"; // Primary Forest Green
+    const isNational =
+      quotation.companyBrand === "NATIONAL" || company.companyKey === "NATIONAL";
+
+    const NAVY = isNational ? company.pdfPrimaryColor || "#1E3A5F" : "#465633";
+    const ACCENT = isNational ? "#B45309" : company.pdfPrimaryColor || "#5D7043";
+    const BAND_BG = isNational ? "#EFF6FF" : "#E9EDE3";
+    const SLATE_DARK = isNational ? "#0F172A" : "#252820";
+    const SLATE_MID = isNational ? "#475569" : "#73786D";
+    const SLATE_LIGHT = isNational ? "#F8FAFC" : "#F6F7F3";
+    const BORDER = isNational ? "#CBD5E1" : "#E2E5DC";
+
+    const displayCompanyName = company.pdfCompanyName || company.companyName || (isNational ? "NATIONAL" : "ELITETRADING");
+    const displayCompanyAddress = company.pdfCompanyAddress || company.address || "";
+    const displayLogoUrl = company.pdfHeaderLogoUrl || company.logoUrl || null;
+    const companyInitials = isNational ? "NT" : "ET";
+
+    const custName = quotation.customerName || quotation.customer?.name || "Direct Customer";
+    const custPhone = quotation.customerPhone || quotation.customer?.mobile || "";
+    const custEmail = quotation.customerEmail || quotation.customer?.email || "";
+    const custAddress = quotation.customerAddress || quotation.customer?.billingAddress || "";
+
+    const drawAssetImage = (imgUrl: string | null | undefined, x: number, y: number, w: number, h: number): boolean => {
+      if (!imgUrl || imgUrl.endsWith(".svg")) return false;
+      const localPath = path.join(process.cwd(), "public", imgUrl.replace(/^\//, ""));
+      if (!fs.existsSync(localPath)) return false;
+      try {
+        doc.image(localPath, x, y, { fit: [w, h] });
+        return true;
+      } catch {
+        return false;
+      }
+    };
 
     const drawHeader = () => {
-      // Top Navy Banner
-      doc.rect(MARGIN, 24, CONTENT_W, 64).fill(NAVY);
+      if (isNational) {
+        // NATIONAL TEMPLATE HEADER: Clean white header with thick navy top stripe + right-aligned logo + gold rule
+        doc.rect(MARGIN, 20, CONTENT_W, 6).fill(NAVY);
+        doc.rect(MARGIN, 26, CONTENT_W, 2).fill(ACCENT);
 
-      // Logo or Vector Emblem
-      let logoDrawn = false;
-      if (company.logoUrl && !company.logoUrl.endsWith(".svg")) {
-        const localPath = path.join(process.cwd(), "public", company.logoUrl.replace(/^\//, ""));
-        if (fs.existsSync(localPath)) {
-          try {
-            doc.image(localPath, MARGIN + 10, 32, { fit: [48, 48] });
-            logoDrawn = true;
-          } catch {
-            logoDrawn = false;
-          }
+        const logoDrawn = drawAssetImage(displayLogoUrl, PAGE_W - MARGIN - 54, 34, 48, 48);
+        if (!logoDrawn) {
+          doc.rect(PAGE_W - MARGIN - 52, 34, 44, 44).fillAndStroke(NAVY, ACCENT);
+          doc
+            .fillColor("#FFFFFF")
+            .font("Helvetica-Bold")
+            .fontSize(15)
+            .text(companyInitials, PAGE_W - MARGIN - 52, 48, { width: 44, align: "center" });
         }
+
+        doc
+          .fillColor(NAVY)
+          .font("Helvetica-Bold")
+          .fontSize(17)
+          .text(displayCompanyName.toUpperCase(), MARGIN, 34, { width: 320 });
+        doc
+          .fillColor(ACCENT)
+          .font("Helvetica-Bold")
+          .fontSize(8)
+          .text(company.tagline || "", MARGIN, 54, { width: 320 });
+        doc
+          .fillColor(SLATE_MID)
+          .font("Helvetica")
+          .fontSize(7.5)
+          .text(
+            [company.phone, company.email, company.website].filter(Boolean).join("  |  "),
+            MARGIN,
+            66,
+            { width: 380 }
+          )
+          .text(`GSTIN: ${company.gstNumber || "-"}  |  ${displayCompanyAddress}`, MARGIN, 77, {
+            width: 460,
+            ellipsis: true,
+          });
+
+        // Quotation Metadata Bar
+        const metaY = 92;
+        doc.rect(MARGIN, metaY, CONTENT_W, 22).fill(NAVY);
+        doc
+          .fillColor("#FFFFFF")
+          .font("Helvetica-Bold")
+          .fontSize(9)
+          .text(`QUOTATION NO: ${quotation.quotationNumber}`, MARGIN + 10, metaY + 6, { width: 220 });
+        doc
+          .fillColor("#FDE68A")
+          .font("Helvetica-Bold")
+          .fontSize(8)
+          .text(`DATE: ${formatDate(quotation.quotationDate)}   |   STATUS: ${quotation.status.toUpperCase()}`, MARGIN + 230, metaY + 6, {
+            width: CONTENT_W - 240,
+            align: "right",
+          });
+
+        // Two-card Customer & Site Grid
+        const infoY = 120;
+        const cardW = (CONTENT_W - 10) / 2;
+        doc.rect(MARGIN, infoY, cardW, 56).fillAndStroke(SLATE_LIGHT, BORDER);
+        doc.rect(MARGIN + cardW + 10, infoY, cardW, 56).fillAndStroke(SLATE_LIGHT, BORDER);
+
+        doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(7.5).text("BILL TO / CUSTOMER", MARGIN + 8, infoY + 6);
+        doc.fillColor(SLATE_DARK).font("Helvetica-Bold").fontSize(9).text(custName, MARGIN + 8, infoY + 17, { width: cardW - 16, ellipsis: true });
+        doc.fillColor(SLATE_MID).font("Helvetica").fontSize(7.5);
+        const custContactLine = [custPhone ? `Mob: ${custPhone}` : "", custEmail].filter(Boolean).join("  |  ") || "Direct Customer";
+        doc.text(custContactLine, MARGIN + 8, infoY + 29, { width: cardW - 16, ellipsis: true });
+        doc.text(custAddress || "-", MARGIN + 8, infoY + 40, { width: cardW - 16, ellipsis: true });
+
+        const rightCardX = MARGIN + cardW + 18;
+        doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(7.5).text("PROJECT & SITE DETAILS", rightCardX, infoY + 6);
+        doc.fillColor(SLATE_DARK).font("Helvetica-Bold").fontSize(9).text(quotation.siteName || "Architectural Fenestration", rightCardX, infoY + 17, { width: cardW - 16, ellipsis: true });
+        doc.fillColor(SLATE_MID).font("Helvetica").fontSize(7.5);
+        doc.text(`Site: ${quotation.siteLocation || "-"}`, rightCardX, infoY + 29, { width: cardW - 16, ellipsis: true });
+        const siteContactLine = quotation.siteContactPerson
+          ? `Contact: ${quotation.siteContactPerson}${quotation.siteContactNumber ? ` (${quotation.siteContactNumber})` : ""}`
+          : `Salesperson: ${quotation.salesperson || "-"}`;
+        doc.text(siteContactLine, rightCardX, infoY + 40, { width: cardW - 16, ellipsis: true });
+
+        return infoY + 64;
       }
 
+      // ELITETRADING TEMPLATE HEADER
+      doc.rect(MARGIN, 24, CONTENT_W, 64).fill(NAVY);
+
+      const logoDrawn = drawAssetImage(displayLogoUrl, MARGIN + 10, 32, 48, 48);
       if (!logoDrawn) {
         doc.rect(MARGIN + 12, 34, 42, 42).lineWidth(1.5).stroke("#93c5fd");
         doc
           .fillColor("#ffffff")
           .font("Helvetica-Bold")
           .fontSize(16)
-          .text("ET", MARGIN + 12, 47, { width: 42, align: "center" });
+          .text(companyInitials, MARGIN + 12, 47, { width: 42, align: "center" });
       }
 
-      // Company Details
       doc
         .fillColor("#ffffff")
         .font("Helvetica-Bold")
         .fontSize(16)
-        .text(company.companyName.toUpperCase(), MARGIN + 64, 33);
+        .text(displayCompanyName.toUpperCase(), MARGIN + 64, 33);
       doc
         .fillColor("#cbd5e1")
         .font("Helvetica")
         .fontSize(8)
-        .text(company.tagline, MARGIN + 64, 52);
+        .text(company.tagline || "", MARGIN + 64, 52);
       doc
         .fontSize(7.5)
         .text(
-          `${company.phone}  |  ${company.email}  |  ${company.website}`,
+          [company.phone, company.email, company.website].filter(Boolean).join("  |  "),
           MARGIN + 64,
           64
         );
-      doc.text(`GSTIN: ${company.gstNumber}`, MARGIN + 64, 75);
+      doc.text(`GSTIN: ${company.gstNumber || "-"}`, MARGIN + 64, 75);
 
-      // Right Quotation Badge
       doc
-        .fillColor("#93c5fd")
+        .fillColor("#E9EDE3")
         .font("Helvetica-Bold")
         .fontSize(8)
         .text("TECHNICAL QUOTATION", MARGIN + 340, 33, {
@@ -216,7 +329,6 @@ export async function generateQuotationPdfBuffer(
         align: "right",
       });
 
-      // Customer & Project Info Strip
       const infoY = 94;
       doc
         .rect(MARGIN, infoY, CONTENT_W, 54)
@@ -225,7 +337,6 @@ export async function generateQuotationPdfBuffer(
         .lineWidth(0.75)
         .stroke();
 
-      // Left: Customer
       doc
         .fillColor(NAVY)
         .font("Helvetica-Bold")
@@ -235,55 +346,64 @@ export async function generateQuotationPdfBuffer(
         .fillColor(SLATE_DARK)
         .font("Helvetica-Bold")
         .fontSize(9)
-        .text(quotation.customer.name, MARGIN + 8, infoY + 17, { width: 250 });
+        .text(custName, MARGIN + 8, infoY + 17, { width: 250, ellipsis: true });
       doc
         .fillColor(SLATE_MID)
         .font("Helvetica")
         .fontSize(7.5)
         .text(
-          `Attn: ${quotation.customer.contactPerson}  |  Mob: ${quotation.customer.mobile}`,
+          [custPhone ? `Mob: ${custPhone}` : "", custEmail].filter(Boolean).join("  |  ") || "Direct Customer",
           MARGIN + 8,
           infoY + 29,
-          { width: 250 }
+          { width: 250, ellipsis: true }
         );
-      doc.text(
-        `${quotation.customer.billingAddress}${quotation.customer.city ? ", " + quotation.customer.city : ""}`,
-        MARGIN + 8,
-        infoY + 40,
-        { width: 250 }
-      );
+      doc.text(custAddress || "-", MARGIN + 8, infoY + 40, { width: 250, ellipsis: true });
 
-      // Divider
       doc
         .moveTo(MARGIN + 265, infoY + 6)
         .lineTo(MARGIN + 265, infoY + 48)
         .strokeColor(BORDER)
         .stroke();
 
-      // Right: Project
       doc
         .fillColor(NAVY)
         .font("Helvetica-Bold")
         .fontSize(7.5)
-        .text("PROJECT & SITE", MARGIN + 274, infoY + 6);
+        .text("PROJECT & SITE DETAILS", MARGIN + 274, infoY + 6);
       doc
         .fillColor(SLATE_DARK)
         .font("Helvetica-Bold")
         .fontSize(9)
-        .text(quotation.project?.name || "Architectural Glass & Door System", MARGIN + 274, infoY + 17, { width: 248 });
+        .text(quotation.siteName || "Architectural Glass & Door System", MARGIN + 274, infoY + 17, { width: 248, ellipsis: true });
       doc
         .fillColor(SLATE_MID)
         .font("Helvetica")
         .fontSize(7.5)
-        .text(`Site: ${quotation.siteLocation}`, MARGIN + 274, infoY + 29, {
+        .text(`Site: ${quotation.siteLocation || "-"}`, MARGIN + 274, infoY + 28, {
           width: 248,
+          ellipsis: true,
         });
-      doc.text(
-        `Salesperson: ${quotation.salesperson || "-"}  |  Ref: ${quotation.referenceNumber || "-"}`,
-        MARGIN + 274,
-        infoY + 40,
-        { width: 248 }
-      );
+
+      const siteContactDetail = quotation.siteContactPerson
+        ? `Site Contact: ${quotation.siteContactPerson}${quotation.siteContactNumber ? ` (${quotation.siteContactNumber})` : ""}`
+        : "";
+
+      if (siteContactDetail) {
+        doc.text(siteContactDetail, MARGIN + 274, infoY + 38, { width: 248, ellipsis: true });
+        doc.text(
+          `Salesperson: ${quotation.salesperson || "-"}  |  Ref: ${quotation.referenceNumber || "-"}`,
+          MARGIN + 274,
+          infoY + 48,
+          { width: 248 }
+        );
+      } else {
+        doc.text(
+          `Salesperson: ${quotation.salesperson || "-"}  |  Ref: ${quotation.referenceNumber || "-"}`,
+          MARGIN + 274,
+          infoY + 39,
+          { width: 248 }
+        );
+      }
 
       return infoY + 62;
     };
@@ -491,7 +611,7 @@ export async function generateQuotationPdfBuffer(
         doc.fillColor("#0f172a").font("Helvetica-Bold").fontSize(6.8);
         doc.text(`Total ${safeW} mm`, startX, dimY2 + 2, { width: drawW, align: "center" });
 
-        doc.fillColor("#718075").font("Helvetica-Bold").fontSize(5.5).text(
+        doc.fillColor("#73786D").font("Helvetica-Bold").fontSize(5.5).text(
           `${cfg.viewSide || "INSIDE"} VIEW • Fan: ${fanMm}×${topMm} mm | Glass: ${rightTopMm}×${bottomMm} mm`,
           boxX,
           boxY + boxH - 8,
@@ -885,6 +1005,7 @@ export async function generateQuotationPdfBuffer(
         ["Code", comp.code || "-"],
         ["Size", `W = ${comp.widthMm.toFixed(2)}; H = ${comp.heightMm.toFixed(2)}`],
         ["Name", comp.name || "-"],
+        ["Brand", comp.brandName || "-"],
         ["Profile System", comp.profileSystem || "-"],
         ["Location", comp.location || "-"],
         ["Glass", comp.glassType || "-"],
@@ -1192,27 +1313,125 @@ export async function generateQuotationPdfBuffer(
     };
 
     const drawLogoImage = (x: number, y: number, size: number): boolean => {
-      if (company.logoUrl && !company.logoUrl.endsWith(".svg")) {
-        const localPath = path.join(
-          process.cwd(),
-          "public",
-          company.logoUrl.replace(/^\//, "")
-        );
-        if (fs.existsSync(localPath)) {
-          try {
-            doc.image(localPath, x, y, { fit: [size, size] });
-            return true;
-          } catch {
-            return false;
-          }
-        }
-      }
-      return false;
+      return drawAssetImage(displayLogoUrl, x, y, size, size);
     };
 
     const drawIntroductionPage = () => {
-      // Subtle Warm Ivory top header band
-      doc.rect(0, 0, PAGE_W, 130).fill("#F3F0E3");
+      if (isNational) {
+        // NATIONAL INTRO PAGE: Split white/navy header with right-aligned logo & gold accent
+        doc.rect(0, 0, PAGE_W, 12).fill(NAVY);
+        doc.rect(0, 12, PAGE_W, 3).fill(ACCENT);
+
+        const drawn = drawLogoImage(PAGE_W - MARGIN - 66, 28, 64);
+        if (!drawn) {
+          doc.rect(PAGE_W - MARGIN - 62, 28, 58, 58).fillAndStroke(NAVY, ACCENT);
+          doc
+            .fillColor("#FFFFFF")
+            .font("Helvetica-Bold")
+            .fontSize(20)
+            .text(companyInitials, PAGE_W - MARGIN - 62, 47, { width: 58, align: "center" });
+        }
+
+        doc
+          .fillColor(NAVY)
+          .font("Helvetica-Bold")
+          .fontSize(22)
+          .text(displayCompanyName.toUpperCase(), MARGIN, 28, { width: 390 });
+        doc
+          .fillColor(ACCENT)
+          .font("Helvetica-Bold")
+          .fontSize(9.5)
+          .text(company.tagline || "Fenestration Quotation Proposal", MARGIN, 55, { width: 390 });
+        doc
+          .fillColor(SLATE_MID)
+          .font("Helvetica")
+          .fontSize(8.5)
+          .text(
+            [company.website ? `Web: ${company.website}` : "", company.email ? `Email: ${company.email}` : "", company.phone ? `Phone: ${company.phone}` : ""]
+              .filter(Boolean)
+              .join("   |   "),
+            MARGIN,
+            71,
+            { width: 410 }
+          )
+          .text(
+            `Address: ${displayCompanyAddress}${company.gstNumber ? `   |   GSTIN: ${company.gstNumber}` : ""}`,
+            MARGIN,
+            84,
+            { width: 410 }
+          );
+
+        doc.moveTo(MARGIN, 118).lineTo(PAGE_W - MARGIN, 118).strokeColor(BORDER).lineWidth(1).stroke();
+
+        // Two-card side-by-side Proposal & Customer Info
+        let y = 136;
+        const cardW = (CONTENT_W - 12) / 2;
+        doc.rect(MARGIN, y, cardW, 102).fillAndStroke(SLATE_LIGHT, BORDER);
+        doc.rect(MARGIN + cardW + 12, y, cardW, 102).fillAndStroke(SLATE_LIGHT, BORDER);
+
+        doc.rect(MARGIN, y, cardW, 20).fill(NAVY);
+        doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(8.5).text("QUOTATION & SITE REFERENCE", MARGIN + 10, y + 6);
+
+        doc.fillColor(SLATE_MID).font("Helvetica-Bold").fontSize(8)
+          .text("Quotation No:", MARGIN + 10, y + 28)
+          .text("Date:", MARGIN + 10, y + 44)
+          .text("Site / Project:", MARGIN + 10, y + 60)
+          .text("Site Address:", MARGIN + 10, y + 76);
+
+        doc.fillColor(SLATE_DARK).font("Helvetica-Bold").fontSize(8.5)
+          .text(quotation.quotationNumber, MARGIN + 82, y + 28, { width: cardW - 92, ellipsis: true })
+          .text(formatDate(quotation.quotationDate), MARGIN + 82, y + 44, { width: cardW - 92 })
+          .text(quotation.siteName || "-", MARGIN + 82, y + 60, { width: cardW - 92, ellipsis: true });
+        doc.font("Helvetica").fontSize(8).text(quotation.siteLocation || "-", MARGIN + 82, y + 76, { width: cardW - 92, height: 22, ellipsis: true });
+
+        const rx = MARGIN + cardW + 12;
+        doc.rect(rx, y, cardW, 20).fill(ACCENT);
+        doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(8.5).text("CUSTOMER DETAILS", rx + 10, y + 6);
+
+        doc.fillColor(SLATE_MID).font("Helvetica-Bold").fontSize(8)
+          .text("Customer:", rx + 10, y + 28)
+          .text("Phone:", rx + 10, y + 44)
+          .text("Email:", rx + 10, y + 60)
+          .text("Address:", rx + 10, y + 76);
+
+        doc.fillColor(SLATE_DARK).font("Helvetica-Bold").fontSize(8.5)
+          .text(custName, rx + 68, y + 28, { width: cardW - 78, ellipsis: true });
+        doc.font("Helvetica").fontSize(8)
+          .text(custPhone || "-", rx + 68, y + 44, { width: cardW - 78, ellipsis: true })
+          .text(custEmail || "-", rx + 68, y + 60, { width: cardW - 78, ellipsis: true })
+          .text(custAddress || "-", rx + 68, y + 76, { width: cardW - 78, height: 22, ellipsis: true });
+
+        y += 120;
+        doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(12).text(`Dear ${custName},`, MARGIN, y);
+        y += 22;
+        doc.fillColor(SLATE_DARK).font("Helvetica").fontSize(9.8).text(
+          `Thank you for giving ${displayCompanyName} the opportunity to submit our technical & commercial proposal for your fenestration requirements. Please find enclosed the itemized specifications, technical drawings, and pricing schedule.`,
+          MARGIN,
+          y,
+          { width: CONTENT_W, lineGap: 4 }
+        );
+        y = doc.y + 18;
+        doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(10.5).text("Why Choose Our Systems:", MARGIN, y);
+        y += 18;
+        const nationalHighlights = [
+          "Precision-engineered uPVC & Aluminium door and window profiles",
+          "Superior thermal insulation, acoustic sealing, and weather resistance",
+          "Multi-point locking hardware with galvanized steel reinforcement",
+          "Dedicated fabrication quality checks and professional site installation",
+        ];
+        for (const pt of nationalHighlights) {
+          doc.rect(MARGIN + 4, y + 3, 5, 5).fill(ACCENT);
+          doc.fillColor(SLATE_DARK).font("Helvetica").fontSize(9.5).text(pt, MARGIN + 16, y, { width: CONTENT_W - 16 });
+          y = doc.y + 7;
+        }
+        y += 20;
+        doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(10.5).text(company.authorizedSignatory || "Authorized Signatory", MARGIN, y);
+        doc.fillColor(SLATE_MID).font("Helvetica").fontSize(9).text(`For ${displayCompanyName}`, MARGIN, y + 15);
+        return;
+      }
+
+      // ELITETRADING INTRO PAGE
+      doc.rect(0, 0, PAGE_W, 130).fill(BAND_BG);
       doc
         .moveTo(MARGIN, 130)
         .lineTo(PAGE_W - MARGIN, 130)
@@ -1225,10 +1444,10 @@ export async function generateQuotationPdfBuffer(
       if (!drawn) {
         doc.rect(MARGIN, 34, 58, 58).fill(NAVY);
         doc
-          .fillColor("#F3F0E3")
+          .fillColor(BAND_BG)
           .font("Helvetica-Bold")
           .fontSize(20)
-          .text("ET", MARGIN, 53, { width: 58, align: "center" });
+          .text(companyInitials, MARGIN, 53, { width: 58, align: "center" });
       }
 
       // Company Name & Contact Info
@@ -1237,16 +1456,22 @@ export async function generateQuotationPdfBuffer(
         .fillColor(NAVY)
         .font("Helvetica-Bold")
         .fontSize(22)
-        .text("ELITE TRADING", textX, 34);
+        .text(displayCompanyName.toUpperCase(), textX, 34);
 
       doc
         .fillColor(SLATE_DARK)
         .font("Helvetica")
         .fontSize(8.5)
-        .text("Website: elitetradingfd.com", textX, 62)
-        .text("Email: elitetrading.contactus@gmail.com   |   Phone: +91 9755036143", textX, 75)
+        .text(company.website ? `Website: ${company.website}` : "", textX, 62)
         .text(
-          "Address: Shop 8, Jasmine Park, opposite RDB Building, Bijalpur, Indore, Madhya Pradesh 452012, India",
+          [company.email ? `Email: ${company.email}` : "", company.phone ? `Phone: ${company.phone}` : ""]
+            .filter(Boolean)
+            .join("   |   "),
+          textX,
+          75
+        )
+        .text(
+          `Address: ${displayCompanyAddress}`,
           textX,
           88,
           { width: CONTENT_W - 76 }
@@ -1255,13 +1480,13 @@ export async function generateQuotationPdfBuffer(
       // Quotation Information Box
       let y = 154;
       doc
-        .rect(MARGIN, y, CONTENT_W, 88)
+        .rect(MARGIN, y, CONTENT_W, 96)
         .fill("#FFFFFF")
         .strokeColor(BORDER)
         .lineWidth(1)
         .stroke();
 
-      doc.rect(MARGIN, y, 4, 88).fill(ACCENT);
+      doc.rect(MARGIN, y, 4, 96).fill(ACCENT);
 
       doc
         .fillColor(ACCENT)
@@ -1274,27 +1499,41 @@ export async function generateQuotationPdfBuffer(
         .font("Helvetica-Bold")
         .fontSize(8.5)
         .text("Quotation Number:", MARGIN + 14, y + 28)
-        .text("Date:", MARGIN + 300, y + 28)
-        .text("Customer Name:", MARGIN + 14, y + 45)
-        .text("Project Name:", MARGIN + 14, y + 62)
-        .text("Site Address:", MARGIN + 300, y + 45);
+        .text("Date:", MARGIN + 280, y + 28)
+        .text("Customer Name:", MARGIN + 14, y + 44)
+        .text("Customer Phone:", MARGIN + 280, y + 44)
+        .text("Site / Project:", MARGIN + 14, y + 60)
+        .text("Site Address:", MARGIN + 280, y + 60)
+        .text("Site Contact:", MARGIN + 14, y + 76)
+        .text("Customer Email:", MARGIN + 280, y + 76);
 
       doc
         .fillColor(SLATE_DARK)
         .font("Helvetica-Bold")
         .fontSize(9)
-        .text(quotation.quotationNumber, MARGIN + 105, y + 28, { width: 180 })
-        .text(formatDate(quotation.quotationDate), MARGIN + 335, y + 28, { width: 180 })
-        .text(quotation.customer.name, MARGIN + 105, y + 45, { width: 185, ellipsis: true })
-        .text(quotation.project?.name || "Architectural Glass & Door System", MARGIN + 105, y + 62, { width: 185, ellipsis: true });
+        .text(quotation.quotationNumber, MARGIN + 105, y + 28, { width: 165 })
+        .text(formatDate(quotation.quotationDate), MARGIN + 375, y + 28, { width: 145 })
+        .text(custName, MARGIN + 105, y + 44, { width: 165, ellipsis: true })
+        .text(quotation.siteName || "Architectural Glass & Door System", MARGIN + 105, y + 60, { width: 165, ellipsis: true });
 
       doc
         .font("Helvetica")
         .fontSize(8.5)
-        .text(quotation.siteLocation || quotation.project?.siteAddress || "-", MARGIN + 365, y + 45, {
-          width: 155,
-          height: 36,
-        });
+        .text(custPhone || "-", MARGIN + 375, y + 44, { width: 145, ellipsis: true })
+        .text(quotation.siteLocation || "-", MARGIN + 375, y + 60, {
+          width: 145,
+          height: 16,
+          ellipsis: true,
+        })
+        .text(
+          quotation.siteContactPerson
+            ? `${quotation.siteContactPerson}${quotation.siteContactNumber ? ` (${quotation.siteContactNumber})` : ""}`
+            : "-",
+          MARGIN + 105,
+          y + 76,
+          { width: 165, ellipsis: true }
+        )
+        .text(custEmail || "-", MARGIN + 375, y + 76, { width: 145, ellipsis: true });
 
       // Subtle Forest-Green Divider
       y += 110;
@@ -1373,12 +1612,12 @@ export async function generateQuotationPdfBuffer(
         .fillColor(ACCENT)
         .font("Helvetica-Bold")
         .fontSize(11)
-        .text("Authorized Signatory", MARGIN, y + 8);
+        .text(company.authorizedSignatory || "Authorized Signatory", MARGIN, y + 8);
       doc
         .fillColor(SLATE_MID)
         .font("Helvetica")
         .fontSize(9)
-        .text("For ELITE TRADING", MARGIN, y + 24);
+        .text(`For ${displayCompanyName}`, MARGIN, y + 24);
     };
 
     // PAGE 1: Introduction Letter
@@ -1457,9 +1696,9 @@ export async function generateQuotationPdfBuffer(
       .fillColor(SLATE_MID)
       .font("Helvetica")
       .fontSize(7.5)
-      .text(`Bank: ${company.bankName || "HDFC Bank"}`, MARGIN + 8, curY + 22)
+      .text(`Bank: ${company.bankName || "-"}`, MARGIN + 8, curY + 22)
       .text(`A/C No: ${company.bankAccountNumber || "-"}`, MARGIN + 8, curY + 34)
-      .text(`IFSC: ${company.bankIfsc || "-"}`, MARGIN + 8, curY + 46);
+      .text(`IFSC: ${company.bankIfsc || "-"}${company.branchName ? `  |  Branch: ${company.branchName}` : ""}`, MARGIN + 8, curY + 46);
 
     if (quotation.remarks) {
       doc
@@ -1510,8 +1749,15 @@ export async function generateQuotationPdfBuffer(
 
     curY = sy + 24;
 
-    // Signatures on Summary Page
-    const sigY = Math.max(curY + 12, PAGE_H - 95);
+    // Signatures on Summary Page (with optional signature & stamp images)
+    const sigY = Math.max(curY + 26, PAGE_H - 95);
+    if (company.signatureImageUrl) {
+      drawAssetImage(company.signatureImageUrl, MARGIN + CONTENT_W - 150, sigY - 36, 80, 32);
+    }
+    if (company.stampImageUrl) {
+      drawAssetImage(company.stampImageUrl, MARGIN + CONTENT_W - 65, sigY - 40, 44, 38);
+    }
+
     doc
       .moveTo(MARGIN, sigY)
       .lineTo(MARGIN + 180, sigY)
@@ -1534,15 +1780,20 @@ export async function generateQuotationPdfBuffer(
       .fillColor(SLATE_DARK)
       .font("Helvetica-Bold")
       .fontSize(8)
-      .text(`For ${company.companyName} (Authorized Signatory)`, MARGIN + CONTENT_W - 180, sigY + 5, {
-        width: 180,
-        align: "right",
-      });
+      .text(
+        `For ${displayCompanyName} (${company.authorizedSignatory || "Authorized Signatory"})`,
+        MARGIN + CONTENT_W - 210,
+        sigY + 5,
+        {
+          width: 210,
+          align: "right",
+        }
+      );
 
     // FINAL PAGE(S): GENERAL TERMS AND CONDITIONS
     const drawTermsHeader = (isContinuation = false): number => {
       if (!isContinuation) {
-        doc.rect(0, 0, PAGE_W, 56).fill("#F3F0E3");
+        doc.rect(0, 0, PAGE_W, 56).fill(BAND_BG);
         doc
           .moveTo(MARGIN, 56)
           .lineTo(PAGE_W - MARGIN, 56)
@@ -1554,10 +1805,10 @@ export async function generateQuotationPdfBuffer(
         if (!drawn) {
           doc.rect(MARGIN, 12, 32, 32).fill(NAVY);
           doc
-            .fillColor("#F3F0E3")
+            .fillColor(BAND_BG)
             .font("Helvetica-Bold")
             .fontSize(11)
-            .text("ET", MARGIN, 23, { width: 32, align: "center" });
+            .text(companyInitials, MARGIN, 23, { width: 32, align: "center" });
         }
 
         doc
@@ -1570,7 +1821,7 @@ export async function generateQuotationPdfBuffer(
           .font("Helvetica")
           .fontSize(7.5)
           .text(
-            `Quotation: ${quotation.quotationNumber}  |  ELITE TRADING (${company.website})`,
+            `Quotation: ${quotation.quotationNumber}  |  ${displayCompanyName.toUpperCase()}${company.website ? ` (${company.website})` : ""}`,
             MARGIN + 42,
             34
           );
@@ -1578,7 +1829,7 @@ export async function generateQuotationPdfBuffer(
         return 72;
       } else {
         // Continuation page: Minimal subtle runner rule keeping main heading on the first page
-        doc.rect(0, 0, PAGE_W, 24).fill("#F3F0E3");
+        doc.rect(0, 0, PAGE_W, 24).fill("#E9EDE3");
         doc
           .moveTo(MARGIN, 24)
           .lineTo(PAGE_W - MARGIN, 24)
@@ -1769,7 +2020,25 @@ export async function generateQuotationPdfBuffer(
       }
     };
 
-    for (const item of TERMS_CLAUSES) {
+    if (isNational) {
+      const nationalTerms =
+        quotation.termsText ||
+        company.defaultTermsText ||
+        "1. Prices are valid for 30 days from quotation date.\n2. 50% advance with confirmed order and 50% prior to dispatch.\n3. Standard warranty applies as per manufacturer terms.";
+      const lines = nationalTerms.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      for (const line of lines) {
+        doc.font("Helvetica").fontSize(9);
+        const h = doc.heightOfString(line, { width: CONTENT_W - 12, lineGap: 3 }) + 8;
+        ensureTermsSpace(h);
+        doc
+          .fillColor(SLATE_DARK)
+          .font("Helvetica")
+          .fontSize(9)
+          .text(line, MARGIN + 6, ty, { width: CONTENT_W - 12, lineGap: 3 });
+        ty = doc.y + 8;
+      }
+    } else {
+      for (const item of TERMS_CLAUSES) {
       const clauseH = computeClauseHeight(item);
       ensureTermsSpace(clauseH);
 
@@ -1844,6 +2113,7 @@ export async function generateQuotationPdfBuffer(
 
         ty = doc.y + 5;
       }
+      }
     }
 
     // Page Numbers Footer on all pages
@@ -1852,12 +2122,15 @@ export async function generateQuotationPdfBuffer(
       doc.switchToPage(i);
       const prevBottomMargin = doc.page.margins.bottom;
       doc.page.margins.bottom = 0; // Disable bottom margin check so footer text never triggers continueOnNewPage
+      const footerLeft =
+        company.pdfFooterText ||
+        [displayCompanyName, displayCompanyAddress, company.website].filter(Boolean).join("  |  ");
       doc
         .fillColor(SLATE_MID)
         .font("Helvetica")
         .fontSize(7)
         .text(
-          `${company.companyName}  |  ${company.address}  |  ${company.website}`,
+          footerLeft,
           MARGIN,
           PAGE_H - 24,
           { width: CONTENT_W - 80, lineBreak: false }

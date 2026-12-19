@@ -2,6 +2,7 @@ import React, { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/require-auth";
+import { canAccessFinance } from "@/lib/auth";
 import { ErpShell } from "@/components/ErpShell";
 import { QuotationBuilder } from "@/components/QuotationBuilder";
 
@@ -20,15 +21,27 @@ export default async function EditQuotationPage({
 
   if (!quotation) notFound();
 
-  const serialized = JSON.parse(JSON.stringify(quotation));
+  const isFinance = canAccessFinance(user);
+  let serialized: any = JSON.parse(JSON.stringify(quotation));
+  if (!isFinance) {
+    const { totalPurchaseCost, totalGrossProfit, overallProfitMargin, ...qRest } = serialized;
+    serialized = {
+      ...qRest,
+      components: serialized.components.map((c: any) => {
+        const { purchasePrice, ...cRest } = c;
+        return cRest;
+      }),
+    };
+  }
 
   return (
     <ErpShell user={user}>
-      <Suspense fallback={<div className="p-6 text-[#718075]">Loading builder...</div>}>
+      <Suspense fallback={<div className="p-6 text-[#73786D]">Loading builder...</div>}>
         <QuotationBuilder
           quotationId={id}
           initialQuotation={serialized}
           defaultSalesperson={user.name}
+          canFinance={isFinance}
         />
       </Suspense>
     </ErpShell>

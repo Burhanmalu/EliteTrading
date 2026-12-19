@@ -141,12 +141,12 @@ export function TechnicalDrawingSvg({
   if (customImageUrl) {
     return (
       <div
-        className={`relative flex flex-col items-center justify-center bg-white border border-[#DDE4DA] rounded-lg p-2.5 ${className}`}
+        className={`relative flex flex-col items-center justify-center bg-white border border-[#E2E5DC] rounded-lg p-2.5 ${className}`}
       >
         {(code || location) && !compact && (
           <div className="w-full flex items-center justify-between text-[11px] font-semibold text-slate-700 mb-1 px-1">
             <span>{code ? `${code}` : ""}</span>
-            <span className="uppercase tracking-wide text-[#718075]">{location || ""}</span>
+            <span className="uppercase tracking-wide text-[#73786D]">{location || ""}</span>
           </div>
         )}
         <div className="relative flex items-center justify-center w-full" style={{ minHeight: compact ? 130 : 220 }}>
@@ -165,7 +165,7 @@ export function TechnicalDrawingSvg({
         <div className="mt-1.5 text-[11px] font-mono font-semibold text-slate-700 flex items-center gap-2">
           <span>← {safeW} mm →</span>
           {!compact && (
-            <span className="text-[10px] font-sans uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-[#DDE4DA]">
+            <span className="text-[10px] font-sans uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-[#E2E5DC]">
               {config.viewSide || "INSIDE"} VIEW
             </span>
           )}
@@ -180,28 +180,28 @@ export function TechnicalDrawingSvg({
       {!compact && supportsTopView && (
         <div className="w-full flex items-center justify-between px-2 pb-1.5 text-[11px] border-b border-slate-100 mb-1">
           <div className="flex items-center gap-1 font-semibold text-slate-700">
-            {code && <span className="font-mono text-[#174535] bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">{code}</span>}
+            {code && <span className="font-mono text-[#5D7043] bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">{code}</span>}
             {location && <span className="text-slate-500">• {location}</span>}
           </div>
           <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-[10px] font-medium">
             <button
               type="button"
               onClick={() => setActiveViewTab("ALL")}
-              className={`px-2 py-0.5 rounded ${activeViewTab === "ALL" ? "bg-white text-[#174535] font-bold shadow-xs" : "text-slate-600 hover:text-slate-900"}`}
+              className={`px-2 py-0.5 rounded ${activeViewTab === "ALL" ? "bg-white text-[#5D7043] font-bold shadow-xs" : "text-slate-600 hover:text-slate-900"}`}
             >
               All Views
             </button>
             <button
               type="button"
               onClick={() => setActiveViewTab("FRONT")}
-              className={`px-2 py-0.5 rounded ${activeViewTab === "FRONT" ? "bg-white text-[#174535] font-bold shadow-xs" : "text-slate-600 hover:text-slate-900"}`}
+              className={`px-2 py-0.5 rounded ${activeViewTab === "FRONT" ? "bg-white text-[#5D7043] font-bold shadow-xs" : "text-slate-600 hover:text-slate-900"}`}
             >
               Elevation
             </button>
             <button
               type="button"
               onClick={() => setActiveViewTab("TOP")}
-              className={`px-2 py-0.5 rounded ${activeViewTab === "TOP" ? "bg-white text-[#174535] font-bold shadow-xs" : "text-slate-600 hover:text-slate-900"}`}
+              className={`px-2 py-0.5 rounded ${activeViewTab === "TOP" ? "bg-white text-[#5D7043] font-bold shadow-xs" : "text-slate-600 hover:text-slate-900"}`}
             >
               Top View
             </button>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession, hasPermission, logActivity } from "@/lib/auth";
+import { getCompanyProfileByBrand } from "@/lib/company-profiles";
 
 export async function POST(
   _req: NextRequest,
@@ -22,11 +23,16 @@ export async function POST(
     return NextResponse.json({ error: "Quotation not found" }, { status: 404 });
   }
 
-  const settings = await prisma.companySetting.findUnique({ where: { id: "default" } });
-  const prefix = settings?.quotationPrefix || "ET";
+  const settings = await getCompanyProfileByBrand(source.companyBrand);
+  const prefix = settings?.quotationPrefix || (source.companyBrand === "NATIONAL" ? "NAT" : "ET");
   const year = new Date().getFullYear();
-  const count = await prisma.quotation.count();
-  const newNumber = `${prefix}-${year}-${String(count + 1).padStart(4, "0")}`;
+  const count = await prisma.quotation.count({ where: { companyBrand: source.companyBrand } });
+  let seqNum = count + 1;
+  let newNumber = `${prefix}-${year}-${String(seqNum).padStart(4, "0")}`;
+  while (await prisma.quotation.findUnique({ where: { quotationNumber: newNumber }, select: { id: true } })) {
+    seqNum += 1;
+    newNumber = `${prefix}-${year}-${String(seqNum).padStart(4, "0")}`;
+  }
 
   let creatorId = session.id;
   const existingCreator = await prisma.user.findUnique({ where: { id: creatorId } });
@@ -42,10 +48,18 @@ export async function POST(
       quotationNumber: newNumber,
       baseQuotationNumber: newNumber,
       revisionNumber: 1,
+      companyBrand: source.companyBrand,
       customerId: source.customerId,
+      customerName: source.customerName,
+      customerPhone: source.customerPhone,
+      customerEmail: source.customerEmail,
+      customerAddress: source.customerAddress,
       projectId: source.projectId,
       createdById: creatorId,
+      siteName: source.siteName,
       siteLocation: source.siteLocation,
+      siteContactPerson: source.siteContactPerson,
+      siteContactNumber: source.siteContactNumber,
       quotationDate: new Date(),
       referenceNumber: source.referenceNumber,
       salesperson: session.name,
@@ -66,6 +80,9 @@ export async function POST(
       taxableAmount: source.taxableAmount,
       gstAmount: source.gstAmount,
       grandTotal: source.grandTotal,
+      totalPurchaseCost: source.totalPurchaseCost,
+      totalGrossProfit: source.totalGrossProfit,
+      overallProfitMargin: source.overallProfitMargin,
       snapshotCustomerJson: source.snapshotCustomerJson,
       termsText: source.termsText,
       components: {
@@ -76,7 +93,9 @@ export async function POST(
           location: c.location,
           productId: c.productId,
           categoryName: c.categoryName,
+          brandId: c.brandId,
           brandName: c.brandName,
+          purchasePrice: c.purchasePrice,
           widthMm: c.widthMm,
           heightMm: c.heightMm,
           quantity: c.quantity,

@@ -1,16 +1,38 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f7f8f4;
-  --foreground: #1f2937;
-  --primary-forest: #174535;
-  --deep-forest: #10382d;
-  --dark-green: #0d2e24;
-  --sage: #8ba77a;
-  --light-sage: #b2c6a5;
-  --warm-ivory: #f3f0e3;
-  --border-sage: #e5eae3;
-  --text-secondary: #64748b;
+  /* Elite Trading Olive Green Theme */
+  --primary-olive: #5d7043;
+  --dark-olive: #465633;
+  --light-olive: #e9ede3;
+  --soft-background: #f6f7f3;
+  --white: #ffffff;
+  --main-text: #252820;
+  --secondary-text: #73786d;
+  --border-color: #e2e5dc;
+
+  --background: #f6f7f3;
+  --foreground: #252820;
+
+  /* Legacy variable fallbacks remapped to Olive Green */
+  --primary-forest: #5d7043;
+  --deep-forest: #465633;
+  --dark-green: #384529;
+  --sage: #5d7043;
+  --light-sage: #e9ede3;
+  --warm-ivory: #e9ede3;
+  --border-sage: #e2e5dc;
+  --text-secondary: #73786d;
+}
+
+@theme {
+  --color-olive: #5d7043;
+  --color-olive-dark: #465633;
+  --color-olive-light: #e9ede3;
+  --color-olive-soft: #f6f7f3;
+  --color-olive-main: #252820;
+  --color-olive-secondary: #73786d;
+  --color-olive-border: #e2e5dc;
 }
 
 body {
@@ -18,6 +40,17 @@ body {
   color: var(--foreground);
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Global Form Focus & Accent Controls */
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: #5d7043 !important;
+  box-shadow: 0 0 0 2px rgba(93, 112, 67, 0.18) !important;
+}
+
+input[type="checkbox"], input[type="radio"] {
+  accent-color: #5d7043;
 }
 
 @media print {

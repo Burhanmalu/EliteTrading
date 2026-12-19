@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
   Plus,
   Trash2,
@@ -15,10 +15,15 @@ import {
   Upload,
   CheckCircle2,
   AlertCircle,
+  Building2,
+  DollarSign,
+  TrendingUp,
 } from "lucide-react";
 import {
   calculateSqFt,
   calculateQuotationTotals,
+  calculateComponentProfit,
+  calculateQuotationProfitability,
   formatINR,
   formatNumber,
 } from "@/lib/format";
@@ -52,15 +57,6 @@ interface CustomerItem {
   gstNumber?: string;
 }
 
-interface ProjectItem {
-  id: string;
-  projectCode: string;
-  name: string;
-  customerId: string;
-  siteName: string;
-  siteAddress: string;
-}
-
 interface MasterOptionItem {
   id: string;
   optionType: string;
@@ -74,7 +70,10 @@ export interface ComponentDraft {
   location: string;
   productId?: string | null;
   categoryName: string;
+  brandId?: string | null;
   brandName?: string | null;
+  purchasePrice?: number;
+  rawPurchasePrice?: string;
   widthMm: number;
   heightMm: number;
   quantity: number;
@@ -120,29 +119,46 @@ interface QuotationBuilderProps {
   quotationId?: string;
   initialQuotation?: Record<string, unknown> | null;
   defaultSalesperson: string;
+  canFinance?: boolean;
 }
 
 export function QuotationBuilder({
   quotationId,
   initialQuotation,
   defaultSalesperson,
+  canFinance = true,
 }: QuotationBuilderProps) {
   const router = useRouter();
-  const searchParams = useSearchParams();
 
-  const [customers, setCustomers] = useState<CustomerItem[]>([]);
-  const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [companyProfiles, setCompanyProfiles] = useState<Record<string, Record<string, unknown>>>({});
   const [categories, setCategories] = useState<CatalogueCategory[]>([]);
   const [brands, setBrands] = useState<CatalogueBrand[]>([]);
   const [products, setProducts] = useState<CatalogueProduct[]>([]);
   const [masterOptions, setMasterOptions] = useState<MasterOptionItem[]>([]);
 
-  // Form header state
-  const [customerId, setCustomerId] = useState<string>(
-    (initialQuotation?.customerId as string) || searchParams.get("customerId") || ""
+  // Company & Manual Customer State
+  const [companyBrand, setCompanyBrand] = useState<string>(
+    (initialQuotation?.companyBrand as string) || "ELITE_TRADING"
   );
-  const [projectId, setProjectId] = useState<string>(
-    (initialQuotation?.projectId as string) || searchParams.get("projectId") || ""
+  const [customerName, setCustomerName] = useState<string>(
+    (initialQuotation?.customerName as string) ||
+      ((initialQuotation?.customer as Record<string, unknown>)?.name as string) ||
+      ""
+  );
+  const [customerPhone, setCustomerPhone] = useState<string>(
+    (initialQuotation?.customerPhone as string) ||
+      ((initialQuotation?.customer as Record<string, unknown>)?.mobile as string) ||
+      ""
+  );
+  const [customerEmail, setCustomerEmail] = useState<string>(
+    (initialQuotation?.customerEmail as string) ||
+      ((initialQuotation?.customer as Record<string, unknown>)?.email as string) ||
+      ""
+  );
+  const [customerAddress, setCustomerAddress] = useState<string>(
+    (initialQuotation?.customerAddress as string) ||
+      ((initialQuotation?.customer as Record<string, unknown>)?.billingAddress as string) ||
+      ""
   );
   const [siteName, setSiteName] = useState<string>(
     (initialQuotation?.siteName as string) || ""
@@ -214,7 +230,9 @@ export function QuotationBuilder({
         location: String(c.location || ""),
         productId: (c.productId as string) || null,
         categoryName: String(c.categoryName || ""),
-        brandName: (c.brandName as string) || null,
+        brandId: (c.brandId as string) || null,
+        brandName: (c.brandName as string) || (c.brand as any)?.name || null,
+        purchasePrice: Math.max(0, Number(c.purchasePrice) || 0),
         widthMm: Number(c.widthMm) || 1800,
         heightMm: Number(c.heightMm) || 1500,
         quantity: Number(c.quantity) || 1,
@@ -262,43 +280,86 @@ export function QuotationBuilder({
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
+  // Brand Creation Modal State
+  const [newBrandModalOpen, setNewBrandModalOpen] = useState(false);
+  const [newBrandName, setNewBrandName] = useState("");
+  const [newBrandTargetCompIndex, setNewBrandTargetCompIndex] = useState<number | null>(null);
+  const [creatingBrand, setCreatingBrand] = useState(false);
+
   useEffect(() => {
     Promise.all([
-      fetch("/api/customers?pageSize=100").then((r) => r.json()),
-      fetch("/api/projects?pageSize=100").then((r) => r.json()),
       fetch("/api/catalogue").then((r) => r.json()),
-    ]).then(([custData, projData, catData]) => {
-      setCustomers(custData.items || []);
-      setProjects(projData.items || []);
+      fetch("/api/brands").then((r) => r.json()).catch(() => []),
+      fetch("/api/settings").then((r) => r.json()).catch(() => ({})),
+    ]).then(([catData, brandData, setData]) => {
       setCategories(catData.categories || []);
-      setBrands(catData.brands || []);
+      const mergedBrands = Array.isArray(brandData) && brandData.length > 0
+        ? brandData
+        : catData.brands || [];
+      setBrands(mergedBrands);
       setProducts(catData.products || []);
       setMasterOptions(catData.masterOptions || []);
+      if (setData?.companies) {
+        setCompanyProfiles(setData.companies);
+        if (!quotationId && !initialQuotation) {
+          const active = setData.companies[companyBrand];
+          if (active?.defaultGstPercent !== undefined) {
+            setGstPercent(Number(active.defaultGstPercent));
+          }
+          if (active?.defaultTermsText) {
+            setTermsText(String(active.defaultTermsText));
+          }
+        }
+      }
     });
   }, []);
 
-  const selectedCustomer = customers.find((c) => c.id === customerId);
-  const customerProjects = projects.filter(
-    (p) => !customerId || p.customerId === customerId
-  );
-
-  const handleCustomerChange = (newCustId: string) => {
-    setCustomerId(newCustId);
-    const cust = customers.find((c) => c.id === newCustId);
-    if (cust) {
-      if (!siteLocation) setSiteLocation(cust.billingAddress || "");
-      if (!siteContactPerson) setSiteContactPerson(cust.contactPerson || cust.name || "");
-      if (!siteContactNumber) setSiteContactNumber(cust.mobile || "");
-      if (!siteName) setSiteName(`${cust.name} Residence / Site`);
+  const handleCompanyBrandChange = (nextBrand: string) => {
+    setCompanyBrand(nextBrand);
+    if (!quotationId) {
+      const profile = companyProfiles[nextBrand];
+      if (profile) {
+        if (profile.defaultGstPercent !== undefined) {
+          setGstPercent(Number(profile.defaultGstPercent));
+        }
+        if (profile.defaultTermsText) {
+          setTermsText(String(profile.defaultTermsText));
+        }
+      }
     }
   };
 
-  const handleProjectChange = (newProjId: string) => {
-    setProjectId(newProjId);
-    const proj = projects.find((p) => p.id === newProjId);
-    if (proj) {
-      setSiteLocation(proj.siteAddress);
-      if (!customerId) setCustomerId(proj.customerId);
+  const handleCreateBrand = async () => {
+    if (!newBrandName.trim()) return;
+    setCreatingBrand(true);
+    try {
+      const res = await fetch("/api/brands", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newBrandName.trim() }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.error || "Failed to create brand");
+        return;
+      }
+      const created = await res.json();
+      setBrands((prev) => {
+        if (prev.some((b) => b.id === created.id)) return prev;
+        return [...prev, created];
+      });
+      if (newBrandTargetCompIndex !== null) {
+        updateComponent(newBrandTargetCompIndex, {
+          brandId: created.id,
+          brandName: created.name,
+        });
+      }
+      setNewBrandName("");
+      setNewBrandModalOpen(false);
+    } catch (err) {
+      console.error("Error creating brand:", err);
+    } finally {
+      setCreatingBrand(false);
     }
   };
 
@@ -670,7 +731,12 @@ export function QuotationBuilder({
           : "GF FRONT ROOM",
       productId: prod.id,
       categoryName: prod.category.name,
+      brandId: (prod as any).brandId || prod.brand?.id || null,
       brandName: prod.brand?.name || null,
+      purchasePrice:
+        replacingIndex !== null && components[replacingIndex]?.purchasePrice
+          ? components[replacingIndex].purchasePrice
+          : 0,
       widthMm: baseWidth,
       heightMm: baseHeight,
       quantity:
@@ -804,8 +870,8 @@ export function QuotationBuilder({
   const handleSave = async (overrideStatus?: string) => {
     setError("");
     setSuccessMsg("");
-    if (!customerId) {
-      setError("Please select a Customer.");
+    if (!customerName.trim()) {
+      setError("Please enter Customer Name.");
       return;
     }
     if (components.length === 0) {
@@ -816,12 +882,15 @@ export function QuotationBuilder({
     setSaving(true);
     const saveStatus = overrideStatus || status || "Draft";
     const payload = {
-      customerId,
-      projectId: projectId || undefined,
-      siteName,
-      siteLocation: siteLocation || selectedCustomer?.billingAddress,
-      siteContactPerson,
-      siteContactNumber,
+      companyBrand,
+      customerName: customerName.trim(),
+      customerPhone: customerPhone.trim() || null,
+      customerEmail: customerEmail.trim() || null,
+      customerAddress: customerAddress.trim() || null,
+      siteName: siteName.trim(),
+      siteLocation: siteLocation.trim() || customerAddress.trim(),
+      siteContactPerson: siteContactPerson.trim() || null,
+      siteContactNumber: siteContactNumber.trim() || null,
       quotationDate,
       quotationNumber: quotationNumber || undefined,
       referenceNumber,
@@ -847,6 +916,7 @@ export function QuotationBuilder({
           rawFanHeight,
           rawGlassWidth,
           rawGlassHeight,
+          rawPurchasePrice,
           ...cleanComp
         } = c;
         return {
@@ -884,14 +954,14 @@ export function QuotationBuilder({
   return (
     <div className="space-y-6 pb-16">
       {/* Top Action Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-xl border border-[#DDE4DA] shadow-sm sticky top-16 z-20">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-xl border border-[#E2E5DC] shadow-sm sticky top-16 z-20">
         <div>
-          <h1 className="text-xl font-bold text-[#25382E]">
+          <h1 className="text-xl font-bold text-[#252820]">
             {quotationId ? `Edit Quotation ${quotationNumber}` : "Create Technical Quotation"}
           </h1>
-          <p className="text-xs text-[#718075]">
+          <p className="text-xs text-[#73786D]">
             {totals.totalComponents} Pcs • {formatNumber(totals.totalSqFt)} Sq.Ft. • Grand Total:{" "}
-            <span className="font-bold text-[#294C3B]">{formatINR(totals.grandTotal)}</span>
+            <span className="font-bold text-[#5D7043]">{formatINR(totals.grandTotal)}</span>
           </p>
         </div>
 
@@ -902,7 +972,7 @@ export function QuotationBuilder({
               setReplacingIndex(null);
               setCatalogueOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#294C3B] text-[#294C3B] text-xs font-bold hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#5D7043] text-[#5D7043] text-xs font-bold hover:bg-slate-50"
           >
             <Plus className="w-4 h-4" /> Add Component
           </button>
@@ -918,7 +988,7 @@ export function QuotationBuilder({
             type="button"
             disabled={saving}
             onClick={() => handleSave("Sent")}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#294C3B] text-white text-xs font-bold hover:bg-[#173D30] disabled:opacity-60 shadow-sm"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#5D7043] text-white text-xs font-bold hover:bg-[#465633] disabled:opacity-60 shadow-sm"
           >
             <Send className="w-4 h-4" /> Send for Approval
           </button>
@@ -936,9 +1006,39 @@ export function QuotationBuilder({
         </div>
       )}
 
+      {/* Section: Company / Quotation Brand */}
+      <div className="bg-white rounded-xl border border-[#E2E5DC] p-5 shadow-sm space-y-3">
+        <h2 className="text-sm font-bold text-[#5D7043] uppercase tracking-wider border-b border-slate-100 pb-2 flex items-center gap-2">
+          <Building2 className="w-4 h-4 text-[#5D7043]" />
+          Company / Quotation Brand
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Company Selection *
+            </label>
+            <select
+              value={companyBrand}
+              onChange={(e) => handleCompanyBrandChange(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-[#5D7043] focus:border-[#5D7043]"
+            >
+              <option value="ELITE_TRADING">EliteTrading</option>
+              <option value="NATIONAL">National</option>
+            </select>
+          </div>
+          <div className="text-xs text-[#73786D] bg-[#F6F7F3] border border-[#E2E5DC] rounded-lg px-3.5 py-2.5">
+            Selected template:{" "}
+            <strong className="text-[#252820]">
+              {companyBrand === "NATIONAL" ? "National" : "EliteTrading"}
+            </strong>{" "}
+            — Quotation numbering, GST, bank details, and PDF layout will use this company&apos;s profile from Settings.
+          </div>
+        </div>
+      </div>
+
       {/* Section 4.2: Basic Information */}
-      <div className="bg-white rounded-xl border border-[#DDE4DA] p-5 shadow-sm space-y-4">
-        <h2 className="text-sm font-bold text-[#294C3B] uppercase tracking-wider border-b border-slate-100 pb-2">
+      <div className="bg-white rounded-xl border border-[#E2E5DC] p-5 shadow-sm space-y-4">
+        <h2 className="text-sm font-bold text-[#5D7043] uppercase tracking-wider border-b border-slate-100 pb-2">
           1. Customer, Project &amp; Quotation Information
         </h2>
 
@@ -947,18 +1047,51 @@ export function QuotationBuilder({
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Customer Name *
             </label>
-            <select
-              value={customerId}
-              onChange={(e) => handleCustomerChange(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
-            >
-              <option value="">Select Customer...</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.customerCode})
-                </option>
-              ))}
-            </select>
+            <input
+              required
+              value={customerName}
+              onChange={(e) => setCustomerName(e.target.value)}
+              placeholder="Enter customer or business name"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#5D7043]/18 focus:border-[#5D7043]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Customer Phone Number
+            </label>
+            <input
+              type="tel"
+              value={customerPhone}
+              onChange={(e) => setCustomerPhone(e.target.value)}
+              placeholder="e.g. 9876543210"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#5D7043]/18 focus:border-[#5D7043]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Customer Email
+            </label>
+            <input
+              type="email"
+              value={customerEmail}
+              onChange={(e) => setCustomerEmail(e.target.value)}
+              placeholder="client@domain.com"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#5D7043]/18 focus:border-[#5D7043]"
+            />
+          </div>
+
+          <div className="md:col-span-4">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Customer Address
+            </label>
+            <input
+              value={customerAddress}
+              onChange={(e) => setCustomerAddress(e.target.value)}
+              placeholder="Enter customer billing / correspondence address"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#5D7043]/18 focus:border-[#5D7043]"
+            />
           </div>
 
           <div className="md:col-span-2">
@@ -1045,32 +1178,12 @@ export function QuotationBuilder({
             />
           </div>
         </div>
-
-        {selectedCustomer && (
-          <div className="bg-slate-50 border border-[#DDE4DA] rounded-lg px-4 py-2.5 text-xs text-slate-600 flex flex-wrap gap-x-6 gap-y-1">
-            <span>
-              <strong>Attn:</strong> {selectedCustomer.contactPerson}
-            </span>
-            <span>
-              <strong>Mobile:</strong> {selectedCustomer.mobile}
-            </span>
-            <span>
-              <strong>Address:</strong> {selectedCustomer.billingAddress}
-              {selectedCustomer.city ? `, ${selectedCustomer.city}` : ""}
-            </span>
-            {selectedCustomer.gstNumber && (
-              <span>
-                <strong>GSTIN:</strong> {selectedCustomer.gstNumber}
-              </span>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Section 4.6 & 4.8: Technical Components */}
       <div className="space-y-5">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold text-[#294C3B] uppercase tracking-wider">
+          <h2 className="text-sm font-bold text-[#5D7043] uppercase tracking-wider">
             2. Door, Window &amp; Partition Components ({components.length})
           </h2>
           <button
@@ -1079,7 +1192,7 @@ export function QuotationBuilder({
               setReplacingIndex(null);
               setCatalogueOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#294C3B] text-white text-xs font-semibold hover:bg-[#173D30]"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#5D7043] text-white text-xs font-semibold hover:bg-[#465633]"
           >
             <Plus className="w-4 h-4" /> Add Component from Catalogue
           </button>
@@ -1091,7 +1204,7 @@ export function QuotationBuilder({
             <h3 className="text-base font-bold text-slate-700">
               No components added yet
             </h3>
-            <p className="text-xs text-[#718075] mt-1 mb-4">
+            <p className="text-xs text-[#73786D] mt-1 mb-4">
               Select a door, window, or glass partition from the visual product catalogue to begin.
             </p>
             <button
@@ -1100,7 +1213,7 @@ export function QuotationBuilder({
                 setReplacingIndex(null);
                 setCatalogueOpen(true);
               }}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#294C3B] text-white text-sm font-semibold hover:bg-[#173D30]"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#5D7043] text-white text-sm font-semibold hover:bg-[#465633]"
             >
               <Plus className="w-4 h-4" /> + Add Component
             </button>
@@ -1111,18 +1224,18 @@ export function QuotationBuilder({
             return (
               <div
                 key={comp.localId}
-                className="bg-white rounded-xl border border-[#DDE4DA] shadow-sm overflow-hidden"
+                className="bg-white rounded-xl border border-[#E2E5DC] shadow-sm overflow-hidden"
               >
                 {/* Component Header Bar */}
-                <div className="bg-slate-100 border-b border-[#DDE4DA] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="bg-slate-100 border-b border-[#E2E5DC] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <span className="px-2 py-0.5 rounded bg-[#294C3B] text-white font-mono text-xs font-bold">
+                    <span className="px-2 py-0.5 rounded bg-[#5D7043] text-white font-mono text-xs font-bold">
                       #{idx + 1} • {comp.code}
                     </span>
-                    <span className="font-bold text-sm text-[#25382E]">
+                    <span className="font-bold text-sm text-[#252820]">
                       {comp.name}
                     </span>
-                    <span className="text-xs text-[#718075] hidden sm:inline">
+                    <span className="text-xs text-[#73786D] hidden sm:inline">
                       ({comp.categoryName}
                       {comp.brandName ? ` • ${comp.brandName}` : ""})
                     </span>
@@ -1143,7 +1256,7 @@ export function QuotationBuilder({
                       type="button"
                       onClick={() => moveComponent(idx, -1)}
                       disabled={idx === 0}
-                      className="p-1.5 rounded border border-[#DDE4DA] bg-white text-slate-600 disabled:opacity-40"
+                      className="p-1.5 rounded border border-[#E2E5DC] bg-white text-slate-600 disabled:opacity-40"
                       title="Move Up"
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
@@ -1152,7 +1265,7 @@ export function QuotationBuilder({
                       type="button"
                       onClick={() => moveComponent(idx, 1)}
                       disabled={idx === components.length - 1}
-                      className="p-1.5 rounded border border-[#DDE4DA] bg-white text-slate-600 disabled:opacity-40"
+                      className="p-1.5 rounded border border-[#E2E5DC] bg-white text-slate-600 disabled:opacity-40"
                       title="Move Down"
                     >
                       <ArrowDown className="w-3.5 h-3.5" />
@@ -1160,7 +1273,7 @@ export function QuotationBuilder({
                     <button
                       type="button"
                       onClick={() => duplicateComponent(idx)}
-                      className="p-1.5 rounded border border-[#DDE4DA] bg-white text-slate-600 hover:text-blue-600"
+                      className="p-1.5 rounded border border-[#E2E5DC] bg-white text-slate-600 hover:text-blue-600"
                       title="Duplicate"
                     >
                       <Copy className="w-3.5 h-3.5" />
@@ -1168,7 +1281,7 @@ export function QuotationBuilder({
                     <button
                       type="button"
                       onClick={() => removeComponent(idx)}
-                      className="p-1.5 rounded border border-[#DDE4DA] bg-white text-slate-600 hover:text-rose-600"
+                      className="p-1.5 rounded border border-[#E2E5DC] bg-white text-slate-600 hover:text-rose-600"
                       title="Remove"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1179,8 +1292,8 @@ export function QuotationBuilder({
                 {/* Technical Card Body: Left Drawing + Right Spec Table */}
                 <div className="grid grid-cols-1 lg:grid-cols-12">
                   {/* LEFT SECTION: PRODUCT DRAWING & DIMENSIONS */}
-                  <div className="lg:col-span-5 p-4 border-b lg:border-b-0 lg:border-r border-[#DDE4DA] bg-slate-50/50 flex flex-col justify-between gap-4">
-                    <div className="bg-white rounded-xl border border-[#DDE4DA] p-2">
+                  <div className="lg:col-span-5 p-4 border-b lg:border-b-0 lg:border-r border-[#E2E5DC] bg-slate-50/50 flex flex-col justify-between gap-4">
+                    <div className="bg-white rounded-xl border border-[#E2E5DC] p-2">
                       <TechnicalDrawingSvg
                         widthMm={comp.widthMm}
                         heightMm={comp.heightMm}
@@ -1204,19 +1317,19 @@ export function QuotationBuilder({
                           <div className="bg-gradient-to-br from-emerald-50/70 via-teal-50/40 to-slate-50 border border-emerald-200/90 rounded-xl p-3 space-y-2.5">
                             <div className="flex items-center justify-between border-b border-emerald-200/60 pb-1.5">
                               <div className="flex items-center gap-1.5">
-                                <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#294C3B] text-[#F3F0E3] text-[10px] font-bold">
+                                <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#5D7043] text-[#E9EDE3] text-[10px] font-bold">
                                   §
                                 </span>
                                 <div>
-                                  <div className="text-xs font-bold text-[#294C3B] uppercase tracking-wide">
+                                  <div className="text-xs font-bold text-[#5D7043] uppercase tracking-wide">
                                     Section-wise Dimensions
                                   </div>
-                                  <div className="text-[10px] text-[#718075]">
+                                  <div className="text-[10px] text-[#73786D]">
                                     Fan &amp; Glass independent sections
                                   </div>
                                 </div>
                               </div>
-                              <label className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-[11px] font-semibold text-[#294C3B] cursor-pointer hover:bg-emerald-50/50">
+                              <label className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-[11px] font-semibold text-[#5D7043] cursor-pointer hover:bg-emerald-50/50">
                                 <input
                                   type="checkbox"
                                   checked={comp.drawingConfig.linkWidths ?? true}
@@ -1225,7 +1338,7 @@ export function QuotationBuilder({
                                       linkWidths: e.target.checked,
                                     })
                                   }
-                                  className="rounded text-[#294C3B] focus:ring-[#294C3B]"
+                                  className="rounded text-[#5D7043] focus:ring-[#5D7043]"
                                 />
                                 <span>Link Widths</span>
                               </label>
@@ -1501,7 +1614,7 @@ export function QuotationBuilder({
                             </div>
 
                             {/* Live Equation Bar */}
-                            <div className="px-2 py-1 rounded-md bg-emerald-100/60 border border-emerald-200 text-[10px] text-[#294C3B] flex flex-wrap items-center justify-between gap-1 font-medium">
+                            <div className="px-2 py-1 rounded-md bg-emerald-100/60 border border-emerald-200 text-[10px] text-[#5D7043] flex flex-wrap items-center justify-between gap-1 font-medium">
                               <span>
                                 <strong>Height:</strong> {vMetrics.topMm} mm (Fan) + {vMetrics.bottomMm} mm (Glass) = <strong className="font-mono">{comp.heightMm} mm</strong>
                               </span>
@@ -1539,7 +1652,7 @@ export function QuotationBuilder({
                             onBlur={() =>
                               handleDimensionBlur(idx, "widthMm", "rawWidth")
                             }
-                            className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-sm font-mono font-semibold bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#294C3B] focus:border-[#294C3B]"
+                            className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-sm font-mono font-semibold bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#5D7043] focus:border-[#5D7043]"
                           />
                         </div>
                         <div>
@@ -1566,7 +1679,7 @@ export function QuotationBuilder({
                             onBlur={() =>
                               handleDimensionBlur(idx, "heightMm", "rawHeight")
                             }
-                            className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-sm font-mono font-semibold bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#294C3B] focus:border-[#294C3B]"
+                            className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-sm font-mono font-semibold bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#5D7043] focus:border-[#5D7043]"
                           />
                         </div>
                         <div>
@@ -1584,7 +1697,7 @@ export function QuotationBuilder({
                             }
                             onChange={(e) => handleQuantityChange(idx, e.target.value)}
                             onBlur={() => handleQuantityBlur(idx)}
-                            className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-sm font-mono font-semibold bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#294C3B] focus:border-[#294C3B]"
+                            className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-sm font-mono font-semibold bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#5D7043] focus:border-[#5D7043]"
                           />
                         </div>
                         <div>
@@ -1611,7 +1724,7 @@ export function QuotationBuilder({
                     )}
 
                     {/* Panel & Image Customization Bar */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#DDE4DA]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2E5DC]">
                       <button
                         type="button"
                         onClick={() =>
@@ -1620,7 +1733,7 @@ export function QuotationBuilder({
                             [comp.localId]: !prev[comp.localId],
                           }))
                         }
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#294C3B] hover:underline"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5D7043] hover:underline"
                       >
                         <Sliders className="w-3.5 h-3.5" />
                         {panelOpen ? "Hide Panel Editor" : "Customize Panels & Divisions"}
@@ -1638,7 +1751,7 @@ export function QuotationBuilder({
                             Use Dynamic SVG
                           </button>
                         )}
-                        <label className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-[#294C3B] cursor-pointer">
+                        <label className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-[#5D7043] cursor-pointer">
                           <Upload className="w-3.5 h-3.5" /> Upload Drawing
                           <input
                             type="file"
@@ -1653,7 +1766,7 @@ export function QuotationBuilder({
                     </div>
 
                     {panelOpen && (
-                      <div className="bg-white border border-[#DDE4DA] rounded-lg p-3 space-y-2">
+                      <div className="bg-white border border-[#E2E5DC] rounded-lg p-3 space-y-2">
                         <div className="text-[11px] font-bold text-slate-700 uppercase">
                           Individual Panel Widths &amp; Directions
                         </div>
@@ -1667,7 +1780,7 @@ export function QuotationBuilder({
                               onChange={(e) =>
                                 updatePanel(idx, pIdx, { label: e.target.value })
                               }
-                              className="px-2 py-1 border border-[#DDE4DA] rounded font-bold text-center"
+                              className="px-2 py-1 border border-[#E2E5DC] rounded font-bold text-center"
                               placeholder="Label"
                             />
                             <select
@@ -1677,7 +1790,7 @@ export function QuotationBuilder({
                                   kind: e.target.value as PanelKind,
                                 })
                               }
-                              className="px-1.5 py-1 border border-[#DDE4DA] rounded bg-white"
+                              className="px-1.5 py-1 border border-[#E2E5DC] rounded bg-white"
                             >
                               <option value="SLIDE_GLASS">Slide Glass</option>
                               <option value="SLIDE_MESH">Slide Mesh</option>
@@ -1702,7 +1815,7 @@ export function QuotationBuilder({
                                   });
                                 }
                               }}
-                              className="px-2 py-1 border border-[#DDE4DA] rounded font-mono text-xs focus:outline-none focus:ring-1 focus:ring-[#294C3B]"
+                              className="px-2 py-1 border border-[#E2E5DC] rounded font-mono text-xs focus:outline-none focus:ring-1 focus:ring-[#5D7043]"
                               title="Panel Width (mm)"
                             />
                             <select
@@ -1712,7 +1825,7 @@ export function QuotationBuilder({
                                   slideDirection: e.target.value as SlideDirection,
                                 })
                               }
-                              className="px-1.5 py-1 border border-[#DDE4DA] rounded bg-white"
+                              className="px-1.5 py-1 border border-[#E2E5DC] rounded bg-white"
                             >
                               <option value="NONE">No Arrow</option>
                               <option value="LEFT">← Left</option>
@@ -1729,12 +1842,12 @@ export function QuotationBuilder({
                   <div className="lg:col-span-7 p-4 space-y-4">
                     {/* Basic Info */}
                     <div>
-                      <div className="text-[11px] font-bold text-[#294C3B] uppercase tracking-wider mb-2">
+                      <div className="text-[11px] font-bold text-[#5D7043] uppercase tracking-wider mb-2">
                         Basic Information
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                         <div>
-                          <label className="block text-[11px] text-[#718075] mb-0.5">
+                          <label className="block text-[11px] text-[#73786D] mb-0.5">
                             Code
                           </label>
                           <input
@@ -1746,7 +1859,7 @@ export function QuotationBuilder({
                           />
                         </div>
                         <div className="sm:col-span-2">
-                          <label className="block text-[11px] text-[#718075] mb-0.5">
+                          <label className="block text-[11px] text-[#73786D] mb-0.5">
                             Product Name
                           </label>
                           <input
@@ -1758,7 +1871,7 @@ export function QuotationBuilder({
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] text-[#718075] mb-0.5">
+                          <label className="block text-[11px] text-[#73786D] mb-0.5">
                             Location
                           </label>
                           <input
@@ -1771,7 +1884,7 @@ export function QuotationBuilder({
                           />
                         </div>
                         <div className="col-span-2">
-                          <label className="block text-[11px] text-[#718075] mb-0.5">
+                          <label className="block text-[11px] text-[#73786D] mb-0.5">
                             Profile System
                           </label>
                           <input
@@ -1789,7 +1902,7 @@ export function QuotationBuilder({
                           </datalist>
                         </div>
                         <div className="col-span-2">
-                          <label className="block text-[11px] text-[#718075] mb-0.5">
+                          <label className="block text-[11px] text-[#73786D] mb-0.5">
                             Glass
                           </label>
                           <input
@@ -1809,10 +1922,77 @@ export function QuotationBuilder({
                       </div>
                     </div>
 
+                    {/* Section: Brand Information */}
+                    <div className="bg-[#F6F7F3] border border-[#E2E5DC] rounded-lg p-3">
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="text-[11px] font-bold text-[#5D7043] uppercase tracking-wider flex items-center gap-1.5">
+                          <Building2 className="w-3.5 h-3.5 text-[#5D7043]" />
+                          Brand Information
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNewBrandTargetCompIndex(idx);
+                            setNewBrandModalOpen(true);
+                          }}
+                          className="text-[11px] font-semibold text-[#5D7043] hover:text-[#465633] flex items-center gap-1 transition-colors"
+                        >
+                          <Plus className="w-3 h-3" />
+                          Add New Brand
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] text-[#73786D] mb-0.5 font-medium">
+                            Brand Name
+                          </label>
+                          <select
+                            value={comp.brandId || (brands.find((b) => b.name === comp.brandName)?.id ?? "")}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === "__NEW__") {
+                                setNewBrandTargetCompIndex(idx);
+                                setNewBrandModalOpen(true);
+                                return;
+                              }
+                              const selected = brands.find((b) => b.id === val);
+                              updateComponent(idx, {
+                                brandId: selected ? selected.id : null,
+                                brandName: selected ? selected.name : null,
+                              });
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded border border-[#E2E5DC] bg-white text-xs font-medium focus:ring-1 focus:ring-[#5D7043]"
+                          >
+                            <option value="">-- Select Brand --</option>
+                            {brands.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.name}
+                              </option>
+                            ))}
+                            <option value="__NEW__">＋ Add New Brand...</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-[#73786D] mb-0.5 font-medium">
+                            Display / Custom Brand Note
+                          </label>
+                          <input
+                            type="text"
+                            value={comp.brandName || ""}
+                            onChange={(e) =>
+                              updateComponent(idx, { brandName: e.target.value })
+                            }
+                            placeholder="e.g. Saint-Gobain, Prominance, Yaduwanshi"
+                            className="w-full px-2.5 py-1.5 rounded border border-[#E2E5DC] bg-white text-xs"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
                     {/* Computed Values */}
                     <div className="bg-blue-50/60 border border-blue-100 rounded-lg p-3">
                       <div className="flex items-center justify-between mb-2">
-                        <span className="text-[11px] font-bold text-[#294C3B] uppercase tracking-wider">
+                        <span className="text-[11px] font-bold text-[#5D7043] uppercase tracking-wider">
                           Computed Values &amp; Pricing
                         </span>
                         <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
@@ -1830,13 +2010,13 @@ export function QuotationBuilder({
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
                         <div>
-                          <div className="text-[11px] text-[#718075]">Sq.Ft. / Unit</div>
-                          <div className="font-mono font-bold text-[#25382E] mt-1">
+                          <div className="text-[11px] text-[#73786D]">Sq.Ft. / Unit</div>
+                          <div className="font-mono font-bold text-[#252820] mt-1">
                             {formatNumber(comp.sqFtPerUnit)}
                           </div>
                         </div>
                         <div>
-                          <label className="block text-[11px] text-[#718075] mb-0.5">
+                          <label className="block text-[11px] text-[#73786D] mb-0.5">
                             Rate / Sq.Ft. (₹)
                           </label>
                           <input
@@ -1853,7 +2033,7 @@ export function QuotationBuilder({
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] text-[#718075] mb-0.5">
+                          <label className="block text-[11px] text-[#73786D] mb-0.5">
                             Unit Price (₹)
                           </label>
                           <input
@@ -1868,32 +2048,131 @@ export function QuotationBuilder({
                             className={`w-full px-2 py-1 rounded border font-mono font-semibold ${
                               comp.isPriceOverridden
                                 ? "border-amber-400 bg-white"
-                                : "border-transparent bg-transparent text-[#25382E]"
+                                : "border-transparent bg-transparent text-[#252820]"
                             }`}
                           />
                         </div>
                         <div>
-                          <div className="text-[11px] text-[#718075]">Total Sq.Ft.</div>
+                          <div className="text-[11px] text-[#73786D]">Total Sq.Ft.</div>
                           <div className="font-mono font-bold text-slate-700 mt-1">
                             {formatNumber(comp.sqFtPerUnit * comp.quantity)}
                           </div>
                         </div>
                         <div>
-                          <div className="text-[11px] text-[#718075]">Total Value</div>
-                          <div className="font-bold text-[#294C3B] text-sm mt-0.5">
+                          <div className="text-[11px] text-[#73786D]">Total Value</div>
+                          <div className="font-bold text-[#5D7043] text-sm mt-0.5">
                             {formatINR(comp.totalValue)}
                           </div>
                         </div>
                       </div>
                     </div>
 
+                    {/* Section: Internal Purchase Price & Profitability (Confidential) */}
+                    {canFinance && (
+                      <div className="bg-[#F6F7F3] border border-[#5D7043]/30 rounded-lg p-3">
+                        <div className="flex items-center justify-between mb-2">
+                          <div className="flex items-center gap-1.5">
+                            <DollarSign className="w-3.5 h-3.5 text-[#5D7043]" />
+                            <span className="text-[11px] font-bold text-[#5D7043] uppercase tracking-wider">
+                              Internal Purchase Price &amp; Profitability
+                            </span>
+                          </div>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#5D7043]/15 text-[#465633] uppercase tracking-wider">
+                            INTERNAL – CONFIDENTIAL
+                          </span>
+                        </div>
+
+                        {(() => {
+                          const profitInfo = calculateComponentProfit(
+                            comp.unitPrice,
+                            comp.purchasePrice ?? 0,
+                            comp.quantity
+                          );
+                          const isProfitable = profitInfo.grossProfit >= 0;
+
+                          return (
+                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+                              <div>
+                                <label className="block text-[11px] text-[#73786D] mb-0.5 font-medium">
+                                  Purchase Price (₹) / Unit
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  value={
+                                    comp.rawPurchasePrice !== undefined
+                                      ? comp.rawPurchasePrice
+                                      : (comp.purchasePrice ?? 0)
+                                  }
+                                  onChange={(e) => {
+                                    const valStr = e.target.value;
+                                    const valNum = Math.max(0, parseFloat(valStr) || 0);
+                                    updateComponent(idx, {
+                                      purchasePrice: valNum,
+                                      rawPurchasePrice: valStr,
+                                    });
+                                  }}
+                                  onBlur={() => {
+                                    updateComponent(idx, {
+                                      rawPurchasePrice: undefined,
+                                    });
+                                  }}
+                                  placeholder="0.00"
+                                  className="w-full px-2 py-1 rounded border border-[#E2E5DC] bg-white font-mono font-semibold text-[#252820] focus:ring-1 focus:ring-[#5D7043]"
+                                />
+                              </div>
+                              <div>
+                                <div className="text-[11px] text-[#73786D]">Total Purchase Cost</div>
+                                <div className="font-mono font-bold text-[#252820] mt-1">
+                                  {formatINR(profitInfo.totalPurchase)}
+                                </div>
+                                <div className="text-[10px] text-[#73786D]">
+                                  {comp.quantity} pcs @ {formatINR(comp.purchasePrice ?? 0)}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] text-[#73786D]">Total Selling Price</div>
+                                <div className="font-mono font-bold text-[#252820] mt-1">
+                                  {formatINR(comp.totalValue)}
+                                </div>
+                                <div className="text-[10px] text-[#73786D]">
+                                  {comp.quantity} pcs @ {formatINR(comp.unitPrice)}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] text-[#73786D]">Gross Profit</div>
+                                <div
+                                  className={`font-mono font-bold mt-1 ${
+                                    isProfitable ? "text-emerald-700" : "text-rose-600"
+                                  }`}
+                                >
+                                  {formatINR(profitInfo.grossProfit)}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] text-[#73786D]">Profit Margin (%)</div>
+                                <div
+                                  className={`font-mono font-bold text-sm mt-0.5 ${
+                                    isProfitable ? "text-emerald-700" : "text-rose-600"
+                                  }`}
+                                >
+                                  {profitInfo.profitMargin.toFixed(2)}%
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
+
                     {/* Profile Details (UPVC or Configurable) */}
                     <div>
                       <div className="flex items-center justify-between mb-2">
-                        <span className="text-[11px] font-bold text-[#294C3B] uppercase tracking-wider">
+                        <span className="text-[11px] font-bold text-[#5D7043] uppercase tracking-wider">
                           Profile Details
                         </span>
-                        <label className="inline-flex items-center gap-1.5 text-[11px] text-[#718075] cursor-pointer">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-[#73786D] cursor-pointer">
                           <input
                             type="checkbox"
                             checked={comp.showUpvcFields}
@@ -1907,7 +2186,7 @@ export function QuotationBuilder({
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                         <div>
-                          <label className="block text-[11px] text-[#718075] mb-0.5">
+                          <label className="block text-[11px] text-[#73786D] mb-0.5">
                             Profile Colour
                           </label>
                           <input
@@ -1928,7 +2207,7 @@ export function QuotationBuilder({
                         {comp.showUpvcFields && (
                           <>
                             <div>
-                              <label className="block text-[11px] text-[#718075] mb-0.5">
+                              <label className="block text-[11px] text-[#73786D] mb-0.5">
                                 Mesh Type
                               </label>
                               <input
@@ -1940,7 +2219,7 @@ export function QuotationBuilder({
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] text-[#718075] mb-0.5">
+                              <label className="block text-[11px] text-[#73786D] mb-0.5">
                                 Track
                               </label>
                               <input
@@ -1952,7 +2231,7 @@ export function QuotationBuilder({
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] text-[#718075] mb-0.5">
+                              <label className="block text-[11px] text-[#73786D] mb-0.5">
                                 Track RI
                               </label>
                               <input
@@ -1964,7 +2243,7 @@ export function QuotationBuilder({
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] text-[#718075] mb-0.5">
+                              <label className="block text-[11px] text-[#73786D] mb-0.5">
                                 Sliding Sash
                               </label>
                               <input
@@ -1976,7 +2255,7 @@ export function QuotationBuilder({
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] text-[#718075] mb-0.5">
+                              <label className="block text-[11px] text-[#73786D] mb-0.5">
                                 Sliding Sash RI
                               </label>
                               <input
@@ -1988,7 +2267,7 @@ export function QuotationBuilder({
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] text-[#718075] mb-0.5">
+                              <label className="block text-[11px] text-[#73786D] mb-0.5">
                                 Flymesh Sash
                               </label>
                               <input
@@ -2000,7 +2279,7 @@ export function QuotationBuilder({
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] text-[#718075] mb-0.5">
+                              <label className="block text-[11px] text-[#73786D] mb-0.5">
                                 Mullion RI
                               </label>
                               <input
@@ -2018,12 +2297,12 @@ export function QuotationBuilder({
 
                     {/* Accessories & Remarks */}
                     <div>
-                      <div className="text-[11px] font-bold text-[#294C3B] uppercase tracking-wider mb-2">
+                      <div className="text-[11px] font-bold text-[#5D7043] uppercase tracking-wider mb-2">
                         Accessories &amp; Remarks
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
                         <div>
-                          <label className="block text-[11px] text-[#718075] mb-0.5">
+                          <label className="block text-[11px] text-[#73786D] mb-0.5">
                             Locking
                           </label>
                           <input
@@ -2035,7 +2314,7 @@ export function QuotationBuilder({
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] text-[#718075] mb-0.5">
+                          <label className="block text-[11px] text-[#73786D] mb-0.5">
                             Handle Colour
                           </label>
                           <input
@@ -2047,7 +2326,7 @@ export function QuotationBuilder({
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] text-[#718075] mb-0.5">
+                          <label className="block text-[11px] text-[#73786D] mb-0.5">
                             Handle Type
                           </label>
                           <input
@@ -2059,7 +2338,7 @@ export function QuotationBuilder({
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] text-[#718075] mb-0.5">
+                          <label className="block text-[11px] text-[#73786D] mb-0.5">
                             Lockable Espag
                           </label>
                           <input
@@ -2071,7 +2350,7 @@ export function QuotationBuilder({
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] text-[#718075] mb-0.5">
+                          <label className="block text-[11px] text-[#73786D] mb-0.5">
                             Roller Type
                           </label>
                           <input
@@ -2083,7 +2362,7 @@ export function QuotationBuilder({
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] text-[#718075] mb-0.5">
+                          <label className="block text-[11px] text-[#73786D] mb-0.5">
                             Additional Accessories
                           </label>
                           <input
@@ -2118,8 +2397,8 @@ export function QuotationBuilder({
 
       {/* Section 4.9: Final Quotation Summary */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 bg-white rounded-xl border border-[#DDE4DA] p-5 shadow-sm space-y-4">
-          <h3 className="text-sm font-bold text-[#294C3B] uppercase tracking-wider">
+        <div className="lg:col-span-7 bg-white rounded-xl border border-[#E2E5DC] p-5 shadow-sm space-y-4">
+          <h3 className="text-sm font-bold text-[#5D7043] uppercase tracking-wider">
             3. Discounts, Charges, GST &amp; Terms
           </h3>
 
@@ -2230,9 +2509,9 @@ export function QuotationBuilder({
         </div>
 
         {/* Quote Total Box */}
-        <div className="lg:col-span-5 bg-white rounded-xl border border-[#DDE4DA] shadow-sm overflow-hidden flex flex-col justify-between">
+        <div className="lg:col-span-5 bg-white rounded-xl border border-[#E2E5DC] shadow-sm overflow-hidden flex flex-col justify-between">
           <div>
-            <div className="bg-[#294C3B] text-white px-5 py-3.5 font-bold text-sm uppercase tracking-wider">
+            <div className="bg-[#5D7043] text-white px-5 py-3.5 font-bold text-sm uppercase tracking-wider">
               Quote Total Summary
             </div>
             <div className="divide-y divide-slate-100 text-sm">
@@ -2283,6 +2562,58 @@ export function QuotationBuilder({
               {formatINR(totals.grandTotal)}
             </span>
           </div>
+
+          {canFinance && (() => {
+            const profitSummary = calculateQuotationProfitability(components);
+            const isOverallProfitable = profitSummary.totalGrossProfit >= 0;
+            return (
+              <div className="bg-[#F6F7F3] border-t border-[#E2E5DC] p-4">
+                <div className="flex items-center justify-between mb-2 pb-2 border-b border-[#E2E5DC]">
+                  <span className="text-xs font-bold text-[#5D7043] uppercase tracking-wider flex items-center gap-1.5">
+                    <TrendingUp className="w-3.5 h-3.5 text-[#5D7043]" />
+                    Internal Profit Summary
+                  </span>
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#5D7043]/15 text-[#465633] uppercase">
+                    CONFIDENTIAL
+                  </span>
+                </div>
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-[#73786D]">Total Selling Value:</span>
+                    <span className="font-mono font-bold text-[#252820]">
+                      {formatINR(profitSummary.totalSellingValue)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[#73786D]">Total Purchase Cost:</span>
+                    <span className="font-mono font-bold text-[#252820]">
+                      {formatINR(profitSummary.totalPurchaseCost)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between pt-1 border-t border-[#E2E5DC]">
+                    <span className="font-semibold text-[#252820]">Gross Profit:</span>
+                    <span
+                      className={`font-mono font-bold ${
+                        isOverallProfitable ? "text-emerald-700" : "text-rose-600"
+                      }`}
+                    >
+                      {formatINR(profitSummary.totalGrossProfit)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="font-semibold text-[#252820]">Profit Margin:</span>
+                    <span
+                      className={`font-mono font-bold ${
+                        isOverallProfitable ? "text-emerald-700" : "text-rose-600"
+                      }`}
+                    >
+                      {profitSummary.overallProfitMargin.toFixed(2)}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
 
@@ -2298,6 +2629,74 @@ export function QuotationBuilder({
         products={products}
         onSelect={handleSelectProduct}
       />
+
+      {/* Modal: Add New Brand */}
+      {newBrandModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl border border-[#E2E5DC] w-full max-w-md p-5 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E2E5DC]">
+              <h3 className="font-bold text-base text-[#252820] flex items-center gap-2">
+                <Building2 className="w-5 h-5 text-[#5D7043]" />
+                Add New Brand
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewBrandModalOpen(false);
+                  setNewBrandName("");
+                }}
+                className="text-slate-400 hover:text-slate-600 text-lg leading-none"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="py-4 space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#252820] mb-1">
+                  Brand Name *
+                </label>
+                <input
+                  type="text"
+                  value={newBrandName}
+                  onChange={(e) => setNewBrandName(e.target.value)}
+                  placeholder="e.g. Saint-Gobain, Prominance, Yaduwanshi"
+                  className="w-full px-3 py-2 rounded-lg border border-[#E2E5DC] text-sm focus:outline-none focus:ring-2 focus:ring-[#5D7043]"
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleCreateBrand();
+                    }
+                  }}
+                />
+              </div>
+              <p className="text-[11px] text-[#73786D]">
+                This brand will be added to the ERP database and will be available for all components, catalogue items, and finance reports.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#E2E5DC]">
+              <button
+                type="button"
+                onClick={() => {
+                  setNewBrandModalOpen(false);
+                  setNewBrandName("");
+                }}
+                className="px-4 py-2 rounded-lg border border-[#E2E5DC] text-xs font-semibold text-[#73786D] hover:bg-[#F6F7F3]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={creatingBrand || !newBrandName.trim()}
+                onClick={handleCreateBrand}
+                className="px-4 py-2 rounded-lg bg-[#5D7043] hover:bg-[#465633] text-white text-xs font-bold disabled:opacity-50"
+              >
+                {creatingBrand ? "Saving..." : "Save Brand"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

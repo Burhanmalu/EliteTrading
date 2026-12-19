@@ -25,7 +25,37 @@ type SettingsTab = "company" | "catalogue" | "products" | "options" | "terms" | 
 
 export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
   const [tab, setTab] = useState<SettingsTab>("company");
-  const [company, setCompany] = useState<Record<string, unknown>>({});
+  const [companySubTab, setCompanySubTab] = useState<"ELITE_TRADING" | "NATIONAL">("ELITE_TRADING");
+  const [companies, setCompanies] = useState<{
+    ELITE_TRADING: Record<string, unknown>;
+    NATIONAL: Record<string, unknown>;
+  }>({
+    ELITE_TRADING: {},
+    NATIONAL: {},
+  });
+  const activeCompany = companies[companySubTab] || {};
+  const setActiveCompanyField = (field: string, value: unknown) => {
+    setCompanies((prev) => ({
+      ...prev,
+      [companySubTab]: {
+        ...(prev[companySubTab] || {}),
+        [field]: value,
+      },
+    }));
+  };
+  const handleUploadCompanyAsset = async (field: string, file: File | undefined) => {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch("/api/upload", { method: "POST", body: fd });
+    if (!res.ok) {
+      alert("Upload failed");
+      return;
+    }
+    const { url } = await res.json();
+    setActiveCompanyField(field, url);
+    notify("Image uploaded — click Save to persist");
+  };
   const [categories, setCategories] = useState<Array<Record<string, unknown>>>([]);
   const [brands, setBrands] = useState<Array<Record<string, unknown>>>([]);
   const [products, setProducts] = useState<Array<Record<string, unknown>>>([]);
@@ -121,7 +151,10 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
           })
           .catch(() => ({})),
       ]);
-      setCompany(setRes?.company || {});
+      setCompanies({
+        ELITE_TRADING: setRes?.companies?.ELITE_TRADING || setRes?.company || {},
+        NATIONAL: setRes?.companies?.NATIONAL || {},
+      });
       setCategories(setRes?.categories || []);
       setBrands(setRes?.brands || []);
       setMasterOptions(setRes?.masterOptions || []);
@@ -256,10 +289,10 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-[#25382E]">
+          <h1 className="text-2xl font-bold text-[#252820]">
             Settings &amp; Master Data
           </h1>
-          <p className="text-sm text-[#718075]">
+          <p className="text-sm text-[#73786D]">
             Configure company profile, product catalogue, technical drawings &amp; pricing
           </p>
         </div>
@@ -271,7 +304,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
       </div>
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-[#DDE4DA] pb-3">
+      <div className="flex flex-wrap gap-2 border-b border-[#E2E5DC] pb-3">
         {TABS.map((t) => {
           const Icon = t.icon;
           return (
@@ -280,8 +313,8 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
               onClick={() => setTab(t.id)}
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
                 tab === t.id
-                  ? "bg-[#294C3B] text-white"
-                  : "bg-white border border-[#DDE4DA] text-slate-700 hover:bg-slate-50"
+                  ? "bg-[#5D7043] text-white"
+                  : "bg-white border border-[#E2E5DC] text-slate-700 hover:bg-slate-50"
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -291,141 +324,419 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
         })}
       </div>
 
-      {/* Tab 1: Company & GST */}
+      {/* Tab 1: Company & GST (Dual Company Profiles) */}
       {tab === "company" && (
-        <div className="bg-white rounded-xl border border-[#DDE4DA] p-6 shadow-sm space-y-4 max-w-4xl">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Company Name
-              </label>
-              <input
-                value={String(company.companyName || "")}
-                onChange={(e) =>
-                  setCompany({ ...company, companyName: e.target.value })
-                }
-                className="w-full px-3 py-2 rounded-lg border border-slate-300"
-              />
+        <div className="bg-white rounded-xl border border-[#E2E5DC] p-6 shadow-sm space-y-6 max-w-5xl">
+          {/* Sub-tabs: EliteTrading vs National */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E5DC] pb-4">
+            <div className="inline-flex rounded-lg bg-[#F6F7F3] p-1 border border-[#E2E5DC]">
+              <button
+                type="button"
+                onClick={() => setCompanySubTab("ELITE_TRADING")}
+                className={`px-4 py-2 rounded-md text-xs font-bold transition-colors ${
+                  companySubTab === "ELITE_TRADING"
+                    ? "bg-[#5D7043] text-white shadow-sm"
+                    : "text-[#73786D] hover:text-[#252820]"
+                }`}
+              >
+                EliteTrading
+              </button>
+              <button
+                type="button"
+                onClick={() => setCompanySubTab("NATIONAL")}
+                className={`px-4 py-2 rounded-md text-xs font-bold transition-colors ${
+                  companySubTab === "NATIONAL"
+                    ? "bg-[#1E3A5F] text-white shadow-sm"
+                    : "text-[#73786D] hover:text-[#252820]"
+                }`}
+              >
+                National
+              </button>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Website
-              </label>
-              <input
-                value={String(company.website || "")}
-                onChange={(e) => setCompany({ ...company, website: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300"
-              />
+            <span className="text-xs text-[#73786D]">
+              Editing independent profile for{" "}
+              <strong className="text-[#252820]">
+                {companySubTab === "NATIONAL" ? "National" : "EliteTrading"}
+              </strong>
+            </span>
+          </div>
+
+          {/* 1. Basic Company Information */}
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold text-[#5D7043] uppercase tracking-wider border-b border-slate-100 pb-1.5">
+              Basic Company Information
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Company Name
+                </label>
+                <input
+                  value={String(activeCompany.companyName || "")}
+                  onChange={(e) => setActiveCompanyField("companyName", e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Tagline / Subtitle
+                </label>
+                <input
+                  value={String(activeCompany.tagline || "")}
+                  onChange={(e) => setActiveCompanyField("tagline", e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Website
+                </label>
+                <input
+                  value={String(activeCompany.website || "")}
+                  onChange={(e) => setActiveCompanyField("website", e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Email
+                </label>
+                <input
+                  value={String(activeCompany.email || "")}
+                  onChange={(e) => setActiveCompanyField("email", e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Phone Number
+                </label>
+                <input
+                  value={String(activeCompany.phone || "")}
+                  onChange={(e) => setActiveCompanyField("phone", e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Company Logo
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={String(activeCompany.logoUrl || "")}
+                    onChange={(e) => setActiveCompanyField("logoUrl", e.target.value)}
+                    placeholder="/logo.png or upload"
+                    className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                  />
+                  {isAdmin && (
+                    <label className="px-3 py-2 rounded-lg border border-[#E2E5DC] bg-[#F6F7F3] text-xs font-semibold text-[#5D7043] hover:bg-[#E9EDE3] cursor-pointer shrink-0 inline-flex items-center gap-1">
+                      <Upload className="w-3.5 h-3.5" /> Upload
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => handleUploadCompanyAsset("logoUrl", e.target.files?.[0])}
+                      />
+                    </label>
+                  )}
+                </div>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Full Address
+                </label>
+                <input
+                  value={String(activeCompany.address || "")}
+                  onChange={(e) => setActiveCompanyField("address", e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Email
-              </label>
-              <input
-                value={String(company.email || "")}
-                onChange={(e) => setCompany({ ...company, email: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300"
-              />
+          </div>
+
+          {/* 2. GST & Quotation Configuration */}
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold text-[#5D7043] uppercase tracking-wider border-b border-slate-100 pb-1.5">
+              GST &amp; Quotation Configuration
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  GST Number
+                </label>
+                <input
+                  value={String(activeCompany.gstNumber || "")}
+                  onChange={(e) => setActiveCompanyField("gstNumber", e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Default GST (%)
+                </label>
+                <input
+                  type="number"
+                  value={Number(activeCompany.defaultGstPercent ?? 18)}
+                  onChange={(e) =>
+                    setActiveCompanyField("defaultGstPercent", Number(e.target.value) || 0)
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Quotation Prefix
+                </label>
+                <input
+                  value={String(activeCompany.quotationPrefix || "")}
+                  onChange={(e) => setActiveCompanyField("quotationPrefix", e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Quotation Number Format
+                </label>
+                <input
+                  value={String(activeCompany.quotationNumberFormat || "{PREFIX}-{YEAR}-{SEQ}")}
+                  onChange={(e) =>
+                    setActiveCompanyField("quotationNumberFormat", e.target.value)
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2 lg:col-span-4">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Default Quotation Terms
+                </label>
+                <textarea
+                  rows={3}
+                  value={String(activeCompany.defaultTermsText || "")}
+                  onChange={(e) => setActiveCompanyField("defaultTermsText", e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Phone
-              </label>
-              <input
-                value={String(company.phone || "")}
-                onChange={(e) => setCompany({ ...company, phone: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300"
-              />
+          </div>
+
+          {/* 3. Bank Information */}
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold text-[#5D7043] uppercase tracking-wider border-b border-slate-100 pb-1.5">
+              Bank Information
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Bank Name
+                </label>
+                <input
+                  value={String(activeCompany.bankName || "")}
+                  onChange={(e) => setActiveCompanyField("bankName", e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Bank Account Number
+                </label>
+                <input
+                  value={String(activeCompany.bankAccountNumber || "")}
+                  onChange={(e) =>
+                    setActiveCompanyField("bankAccountNumber", e.target.value)
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  IFSC Code
+                </label>
+                <input
+                  value={String(activeCompany.bankIfsc || "")}
+                  onChange={(e) => setActiveCompanyField("bankIfsc", e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Branch Name
+                </label>
+                <input
+                  value={String(activeCompany.branchName || "")}
+                  onChange={(e) => setActiveCompanyField("branchName", e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
             </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Address
-              </label>
-              <input
-                value={String(company.address || "")}
-                onChange={(e) => setCompany({ ...company, address: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                GST Number
-              </label>
-              <input
-                value={String(company.gstNumber || "")}
-                onChange={(e) => setCompany({ ...company, gstNumber: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Default GST (%)
-              </label>
-              <input
-                type="number"
-                value={Number(company.defaultGstPercent ?? 18)}
-                onChange={(e) =>
-                  setCompany({
-                    ...company,
-                    defaultGstPercent: Number(e.target.value) || 0,
-                  })
-                }
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Quotation Prefix
-              </label>
-              <input
-                value={String(company.quotationPrefix || "ET")}
-                onChange={(e) =>
-                  setCompany({ ...company, quotationPrefix: e.target.value })
-                }
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Bank Name
-              </label>
-              <input
-                value={String(company.bankName || "")}
-                onChange={(e) => setCompany({ ...company, bankName: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Bank Account No.
-              </label>
-              <input
-                value={String(company.bankAccountNumber || "")}
-                onChange={(e) =>
-                  setCompany({ ...company, bankAccountNumber: e.target.value })
-                }
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Bank IFSC
-              </label>
-              <input
-                value={String(company.bankIfsc || "")}
-                onChange={(e) => setCompany({ ...company, bankIfsc: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono"
-              />
+          </div>
+
+          {/* 4. PDF Configuration */}
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold text-[#5D7043] uppercase tracking-wider border-b border-slate-100 pb-1.5">
+              PDF Configuration
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  PDF Header Logo
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={String(activeCompany.pdfHeaderLogoUrl || "")}
+                    onChange={(e) => setActiveCompanyField("pdfHeaderLogoUrl", e.target.value)}
+                    placeholder="Defaults to Company Logo"
+                    className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                  />
+                  {isAdmin && (
+                    <label className="px-3 py-2 rounded-lg border border-[#E2E5DC] bg-[#F6F7F3] text-xs font-semibold text-[#5D7043] hover:bg-[#E9EDE3] cursor-pointer shrink-0 inline-flex items-center gap-1">
+                      <Upload className="w-3.5 h-3.5" /> Upload
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) =>
+                          handleUploadCompanyAsset("pdfHeaderLogoUrl", e.target.files?.[0])
+                        }
+                      />
+                    </label>
+                  )}
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  PDF Accent Color
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={String(
+                      activeCompany.pdfPrimaryColor ||
+                        (companySubTab === "NATIONAL" ? "#1E3A5F" : "#5D7043")
+                    )}
+                    onChange={(e) => setActiveCompanyField("pdfPrimaryColor", e.target.value)}
+                    className="w-10 h-9 rounded border border-slate-300 cursor-pointer"
+                  />
+                  <input
+                    value={String(
+                      activeCompany.pdfPrimaryColor ||
+                        (companySubTab === "NATIONAL" ? "#1E3A5F" : "#5D7043")
+                    )}
+                    onChange={(e) => setActiveCompanyField("pdfPrimaryColor", e.target.value)}
+                    className="flex-1 px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Company Name Display (PDF)
+                </label>
+                <input
+                  value={String(activeCompany.pdfCompanyName || "")}
+                  onChange={(e) => setActiveCompanyField("pdfCompanyName", e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Authorized Signatory
+                </label>
+                <input
+                  value={String(activeCompany.authorizedSignatory || "")}
+                  onChange={(e) =>
+                    setActiveCompanyField("authorizedSignatory", e.target.value)
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Company Address Display (PDF)
+                </label>
+                <input
+                  value={String(activeCompany.pdfCompanyAddress || "")}
+                  onChange={(e) => setActiveCompanyField("pdfCompanyAddress", e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Footer Information (PDF)
+                </label>
+                <input
+                  value={String(activeCompany.pdfFooterText || "")}
+                  onChange={(e) => setActiveCompanyField("pdfFooterText", e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Signature Image (Optional)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={String(activeCompany.signatureImageUrl || "")}
+                    onChange={(e) =>
+                      setActiveCompanyField("signatureImageUrl", e.target.value)
+                    }
+                    placeholder="Upload or paste image path"
+                    className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                  />
+                  {isAdmin && (
+                    <label className="px-3 py-2 rounded-lg border border-[#E2E5DC] bg-[#F6F7F3] text-xs font-semibold text-[#5D7043] hover:bg-[#E9EDE3] cursor-pointer shrink-0 inline-flex items-center gap-1">
+                      <Upload className="w-3.5 h-3.5" /> Upload
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) =>
+                          handleUploadCompanyAsset("signatureImageUrl", e.target.files?.[0])
+                        }
+                      />
+                    </label>
+                  )}
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Stamp Image (Optional)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={String(activeCompany.stampImageUrl || "")}
+                    onChange={(e) => setActiveCompanyField("stampImageUrl", e.target.value)}
+                    placeholder="Upload or paste image path"
+                    className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                  />
+                  {isAdmin && (
+                    <label className="px-3 py-2 rounded-lg border border-[#E2E5DC] bg-[#F6F7F3] text-xs font-semibold text-[#5D7043] hover:bg-[#E9EDE3] cursor-pointer shrink-0 inline-flex items-center gap-1">
+                      <Upload className="w-3.5 h-3.5" /> Upload
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) =>
+                          handleUploadCompanyAsset("stampImageUrl", e.target.files?.[0])
+                        }
+                      />
+                    </label>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
 
           {isAdmin && (
-            <div className="pt-3 border-t border-[#DDE4DA] flex justify-end">
+            <div className="pt-3 border-t border-[#E2E5DC] flex justify-end">
               <button
-                onClick={() => postSetting("UPDATE_COMPANY", { data: company })}
-                className="px-5 py-2 rounded-lg bg-[#294C3B] text-white text-sm font-semibold hover:bg-[#173D30]"
+                onClick={() =>
+                  postSetting("UPDATE_COMPANY", {
+                    companyKey: companySubTab,
+                    data: activeCompany,
+                  })
+                }
+                className="px-5 py-2 rounded-lg bg-[#5D7043] text-white text-sm font-semibold hover:bg-[#465633]"
               >
-                Save Company Settings
+                Save {companySubTab === "NATIONAL" ? "National" : "EliteTrading"} Settings
               </button>
             </div>
           )}
@@ -435,8 +746,8 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
       {/* Tab 2: Categories & Brands */}
       {tab === "catalogue" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white rounded-xl border border-[#DDE4DA] p-5 shadow-sm space-y-4">
-            <h2 className="text-sm font-bold text-[#25382E]">Product Categories</h2>
+          <div className="bg-white rounded-xl border border-[#E2E5DC] p-5 shadow-sm space-y-4">
+            <h2 className="text-sm font-bold text-[#252820]">Product Categories</h2>
             {isAdmin && (
               <div className="flex flex-wrap gap-2">
                 <input
@@ -461,7 +772,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                     });
                     setNewCatName("");
                   }}
-                  className="px-3 py-2 rounded-lg bg-[#294C3B] text-white text-xs font-semibold"
+                  className="px-3 py-2 rounded-lg bg-[#5D7043] text-white text-xs font-semibold"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
@@ -489,8 +800,8 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
             </div>
           </div>
 
-          <div className="bg-white rounded-xl border border-[#DDE4DA] p-5 shadow-sm space-y-4">
-            <h2 className="text-sm font-bold text-[#25382E]">Brands</h2>
+          <div className="bg-white rounded-xl border border-[#E2E5DC] p-5 shadow-sm space-y-4">
+            <h2 className="text-sm font-bold text-[#252820]">Brands</h2>
             {isAdmin && (
               <div className="flex gap-2">
                 <input
@@ -505,7 +816,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                     postSetting("CREATE_BRAND", { data: { name: newBrandName } });
                     setNewBrandName("");
                   }}
-                  className="px-3 py-2 rounded-lg bg-[#294C3B] text-white text-xs font-semibold"
+                  className="px-3 py-2 rounded-lg bg-[#5D7043] text-white text-xs font-semibold"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
@@ -549,7 +860,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
         return (
           <div className="space-y-4">
             {/* Toolbar */}
-            <div className="bg-white rounded-xl border border-[#DDE4DA] p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="bg-white rounded-xl border border-[#E2E5DC] p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex flex-1 flex-wrap items-center gap-2.5">
                 <div className="relative min-w-[220px] max-w-sm flex-1">
                   <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -558,14 +869,14 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                     placeholder="Search product name, code, design..."
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#DDE4DA] bg-[#F7F8F4] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#174535]"
+                    className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#E2E5DC] bg-[#F6F7F3] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#5D7043]"
                   />
                 </div>
 
                 <select
                   value={productCatFilter}
                   onChange={(e) => setProductCatFilter(e.target.value)}
-                  className="px-3 py-2 text-xs rounded-lg border border-[#DDE4DA] bg-white text-slate-700"
+                  className="px-3 py-2 text-xs rounded-lg border border-[#E2E5DC] bg-white text-slate-700"
                 >
                   <option value="ALL">All Categories ({categories.length})</option>
                   {categories.map((c) => (
@@ -578,7 +889,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                 <select
                   value={productBrandFilter}
                   onChange={(e) => setProductBrandFilter(e.target.value)}
-                  className="px-3 py-2 text-xs rounded-lg border border-[#DDE4DA] bg-white text-slate-700"
+                  className="px-3 py-2 text-xs rounded-lg border border-[#E2E5DC] bg-white text-slate-700"
                 >
                   <option value="ALL">All Brands ({brands.length})</option>
                   <option value="NONE">No Brand / Generic</option>
@@ -601,7 +912,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                     setEditorProduct(null);
                     setEditorModalOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#174535] text-white text-xs font-semibold hover:bg-[#10382D] transition shadow-xs whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#5D7043] text-white text-xs font-semibold hover:bg-[#465633] transition shadow-xs whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" /> + New Product Template
                 </button>
@@ -622,18 +933,18 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                 return (
                   <div
                     key={String(p.id)}
-                    className="bg-white rounded-xl border border-[#DDE4DA] p-4 shadow-sm flex flex-col justify-between gap-3 hover:border-[#174535]/40 transition"
+                    className="bg-white rounded-xl border border-[#E2E5DC] p-4 shadow-sm flex flex-col justify-between gap-3 hover:border-[#5D7043]/40 transition"
                   >
                     <div>
                       <div className="flex items-center justify-between text-xs mb-1.5">
-                        <span className="font-mono font-bold px-2 py-0.5 rounded bg-[#F7F8F4] text-[#174535] border border-[#E5EAE3]">
+                        <span className="font-mono font-bold px-2 py-0.5 rounded bg-[#F6F7F3] text-[#5D7043] border border-[#E2E5DC]">
                           {String(p.code)}
                         </span>
                         <span className="font-semibold text-slate-700">
                           {formatINR(Number(p.defaultRatePerSqFt))}/sq.ft
                         </span>
                       </div>
-                      <div className="font-bold text-sm text-[#1F2937] leading-snug">
+                      <div className="font-bold text-sm text-[#252820] leading-snug">
                         {String(p.name)}
                       </div>
                       <div className="text-[11px] text-slate-500 mb-2.5">
@@ -643,7 +954,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                           : ""}
                       </div>
 
-                      <div className="bg-slate-50/70 rounded-lg border border-[#DDE4DA] p-2">
+                      <div className="bg-slate-50/70 rounded-lg border border-[#E2E5DC] p-2">
                         <TechnicalDrawingSvg
                           widthMm={Number(p.defaultWidthMm)}
                           heightMm={Number(p.defaultHeightMm)}
@@ -663,7 +974,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                             setEditorProduct(p);
                             setEditorModalOpen(true);
                           }}
-                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#174535]/10 text-[#174535] text-xs font-semibold hover:bg-[#174535] hover:text-white transition"
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5D7043]/10 text-[#5D7043] text-xs font-semibold hover:bg-[#5D7043] hover:text-white transition"
                         >
                           <Edit2 className="w-3.5 h-3.5" /> Edit Drawing &amp; Panels
                         </button>
@@ -678,7 +989,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                               className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10px] border ${
                                 img.isDefault
                                   ? "bg-amber-50 border-amber-300 text-amber-800 font-semibold"
-                                  : "bg-slate-50 border-[#DDE4DA] text-slate-600"
+                                  : "bg-slate-50 border-[#E2E5DC] text-slate-600"
                               }`}
                             >
                               <button
@@ -748,8 +1059,8 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
 
       {/* Tab 4: Master Options */}
       {tab === "options" && (
-        <div className="bg-white rounded-xl border border-[#DDE4DA] p-5 shadow-sm space-y-4">
-          <h2 className="text-sm font-bold text-[#25382E]">
+        <div className="bg-white rounded-xl border border-[#E2E5DC] p-5 shadow-sm space-y-4">
+          <h2 className="text-sm font-bold text-[#252820]">
             Profile Systems, Glass Types, Colours &amp; Accessories
           </h2>
           {isAdmin && (
@@ -781,7 +1092,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                   });
                   setNewOptName("");
                 }}
-                className="px-4 py-2 rounded-lg bg-[#294C3B] text-white text-xs font-semibold"
+                className="px-4 py-2 rounded-lg bg-[#5D7043] text-white text-xs font-semibold"
               >
                 + Add Option
               </button>
@@ -791,7 +1102,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
             {masterOptions.map((o) => (
               <div
                 key={String(o.id)}
-                className="px-3 py-2 rounded-lg border border-[#DDE4DA] flex items-center justify-between text-xs"
+                className="px-3 py-2 rounded-lg border border-[#E2E5DC] flex items-center justify-between text-xs"
               >
                 <div>
                   <div className="text-[10px] font-bold text-slate-400">
@@ -815,8 +1126,8 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
 
       {/* Tab 5: Terms & Conditions */}
       {tab === "terms" && (
-        <div className="bg-white rounded-xl border border-[#DDE4DA] p-5 shadow-sm space-y-4 max-w-3xl">
-          <h2 className="text-sm font-bold text-[#25382E]">
+        <div className="bg-white rounded-xl border border-[#E2E5DC] p-5 shadow-sm space-y-4 max-w-3xl">
+          <h2 className="text-sm font-bold text-[#252820]">
             Default Quotation Terms &amp; Conditions
           </h2>
           {isAdmin && (
@@ -843,7 +1154,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                   setNewTermTitle("");
                   setNewTermContent("");
                 }}
-                className="px-4 py-2 rounded-lg bg-[#294C3B] text-white text-xs font-semibold"
+                className="px-4 py-2 rounded-lg bg-[#5D7043] text-white text-xs font-semibold"
               >
                 + Add Term
               </button>
@@ -853,7 +1164,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
             {terms.map((t) => (
               <div key={String(t.id)} className="py-3 flex justify-between gap-4">
                 <div>
-                  <div className="font-bold text-xs text-[#25382E]">
+                  <div className="font-bold text-xs text-[#252820]">
                     {String(t.title)}
                   </div>
                   <div className="text-xs text-slate-600 mt-0.5">
@@ -876,8 +1187,8 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
 
       {/* Tab 6: Users & Roles */}
       {tab === "users" && isAdmin && (
-        <div className="bg-white rounded-xl border border-[#DDE4DA] p-5 shadow-sm space-y-4">
-          <h2 className="text-sm font-bold text-[#25382E]">Users &amp; Roles</h2>
+        <div className="bg-white rounded-xl border border-[#E2E5DC] p-5 shadow-sm space-y-4">
+          <h2 className="text-sm font-bold text-[#252820]">Users &amp; Roles</h2>
           <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs">
             <input
               placeholder="Full Name"
@@ -915,7 +1226,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                 postSetting("CREATE_USER", { data: newUser });
                 setNewUser({ ...newUser, name: "", email: "", password: "" });
               }}
-              className="px-4 py-2 rounded-lg bg-[#294C3B] text-white font-semibold"
+              className="px-4 py-2 rounded-lg bg-[#5D7043] text-white font-semibold"
             >
               + Add User
             </button>
@@ -924,11 +1235,11 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
             {users.map((u) => (
               <div key={String(u.id)} className="py-2.5 flex items-center justify-between">
                 <div>
-                  <div className="font-semibold text-[#25382E]">{String(u.name)}</div>
-                  <div className="text-xs text-[#718075]">{String(u.email)}</div>
+                  <div className="font-semibold text-[#252820]">{String(u.name)}</div>
+                  <div className="text-xs text-[#73786D]">{String(u.email)}</div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-[#294C3B]">
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-[#5D7043]">
                     {(u.role as { name: string })?.name}
                   </span>
                   {(u.role as { name: string })?.name !== "ADMIN" && (

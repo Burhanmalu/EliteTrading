@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession, hashPassword, logActivity } from "@/lib/auth";
+import { getAllCompanyProfiles, normalizeCompanyBrand } from "@/lib/company-profiles";
 
 export async function GET() {
   try {
     const session = await getSession();
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    const [company, categories, brands, masterOptions, terms, roles, users] =
+    const [companies, categories, brands, masterOptions, terms, roles, users] =
       await Promise.all([
-        prisma.companySetting.findUnique({ where: { id: "default" } }),
+        getAllCompanyProfiles(),
         prisma.productCategory.findMany({ orderBy: { sortOrder: "asc" } }),
         prisma.brand.findMany({ orderBy: { name: "asc" } }),
         prisma.masterOption.findMany({ orderBy: [{ optionType: "asc" }, { sortOrder: "asc" }] }),
@@ -33,7 +34,8 @@ export async function GET() {
       ]);
 
     return NextResponse.json({
-      company: company || {},
+      company: companies.ELITE_TRADING,
+      companies,
       categories: categories || [],
       brands: brands || [],
       masterOptions: masterOptions || [],
@@ -71,37 +73,53 @@ export async function POST(req: NextRequest) {
     const { action } = body;
 
     if (action === "UPDATE_COMPANY") {
+      const companyKey = normalizeCompanyBrand(body.companyKey || body.data?.companyKey);
+      const targetId = companyKey === "NATIONAL" ? "NATIONAL" : "default";
+      const d = body.data || {};
+      const payload = {
+        companyKey,
+        companyName: String(d.companyName || (companyKey === "NATIONAL" ? "National" : "EliteTrading")),
+        tagline: String(d.tagline || ""),
+        website: String(d.website || ""),
+        email: String(d.email || ""),
+        phone: String(d.phone || ""),
+        address: String(d.address || ""),
+        gstNumber: String(d.gstNumber || ""),
+        panNumber: String(d.panNumber || ""),
+        logoUrl: d.logoUrl || null,
+        defaultGstPercent: Number(d.defaultGstPercent ?? 18),
+        quotationPrefix: String(d.quotationPrefix || (companyKey === "NATIONAL" ? "NAT" : "ET")).trim(),
+        quotationNumberFormat: String(d.quotationNumberFormat || "{PREFIX}-{YEAR}-{SEQ}").trim(),
+        defaultTermsText: d.defaultTermsText || null,
+        bankName: d.bankName || null,
+        bankAccountNumber: d.bankAccountNumber || null,
+        bankIfsc: d.bankIfsc || null,
+        branchName: d.branchName || null,
+        pdfHeaderLogoUrl: d.pdfHeaderLogoUrl || null,
+        pdfCompanyName: d.pdfCompanyName || null,
+        pdfCompanyAddress: d.pdfCompanyAddress || null,
+        pdfFooterText: d.pdfFooterText || null,
+        authorizedSignatory: d.authorizedSignatory || null,
+        signatureImageUrl: d.signatureImageUrl || null,
+        stampImageUrl: d.stampImageUrl || null,
+        pdfPrimaryColor: String(d.pdfPrimaryColor || (companyKey === "NATIONAL" ? "#1E3A5F" : "#5D7043")),
+      };
+
       const company = await prisma.companySetting.upsert({
-        where: { id: "default" },
-        update: {
-          companyName: body.data.companyName,
-          tagline: body.data.tagline,
-          website: body.data.website,
-          email: body.data.email,
-          phone: body.data.phone,
-          address: body.data.address,
-          gstNumber: body.data.gstNumber,
-          panNumber: body.data.panNumber,
-          logoUrl: body.data.logoUrl || null,
-          defaultGstPercent: Number(body.data.defaultGstPercent) || 18,
-          quotationPrefix: body.data.quotationPrefix || "ET",
-          quotationNumberFormat: body.data.quotationNumberFormat || "{PREFIX}-{YEAR}-{SEQ}",
-          bankName: body.data.bankName || null,
-          bankAccountNumber: body.data.bankAccountNumber || null,
-          bankIfsc: body.data.bankIfsc || null,
-        },
+        where: { id: targetId },
+        update: payload,
         create: {
-          id: "default",
-          ...body.data,
+          id: targetId,
+          ...payload,
         },
       });
       await logActivity({
         userId: session.id,
         action: "UPDATE",
         entityType: "SETTINGS",
-        summary: "Updated company settings",
+        summary: `Updated ${company.companyName} (${companyKey}) company settings`,
       });
-      return NextResponse.json({ company });
+      return NextResponse.json({ company, companyKey });
     }
 
     if (action === "CREATE_CATEGORY") {

@@ -132,3 +132,84 @@ export function calculateQuotationTotals(input: QuotationTotalsInput): Quotation
   };
 }
 
+export interface ComponentProfitResult {
+  unitSellingPrice: number;
+  unitPurchasePrice: number;
+  totalSelling: number;
+  totalPurchase: number;
+  grossProfit: number;
+  profitMargin: number;
+}
+
+export function calculateComponentProfit(
+  unitSellingPrice: number | string | null | undefined,
+  unitPurchasePrice: number | string | null | undefined,
+  quantity: number | string | null | undefined = 1
+): ComponentProfitResult {
+  const qty = Math.max(1, Number(quantity) || 1);
+  const sellUnit = Math.max(0, Number(unitSellingPrice) || 0);
+  const buyUnit = Math.max(0, Number(unitPurchasePrice) || 0);
+
+  const totalSelling = Number((sellUnit * qty).toFixed(2));
+  const totalPurchase = Number((buyUnit * qty).toFixed(2));
+  const grossProfit = Number((totalSelling - totalPurchase).toFixed(2));
+  const profitMargin =
+    totalSelling > 0 ? Number(((grossProfit / totalSelling) * 100).toFixed(2)) : 0;
+
+  return {
+    unitSellingPrice: sellUnit,
+    unitPurchasePrice: buyUnit,
+    totalSelling,
+    totalPurchase,
+    grossProfit,
+    profitMargin,
+  };
+}
+
+export interface QuotationProfitabilitySummary {
+  totalSellingValue: number;
+  totalPurchaseCost: number;
+  totalGrossProfit: number;
+  overallProfitMargin: number;
+}
+
+export function calculateQuotationProfitability(
+  components: Array<{
+    unitPrice?: number | string | null;
+    totalValue?: number | string | null;
+    purchasePrice?: number | string | null;
+    quantity?: number | string | null;
+  }>
+): QuotationProfitabilitySummary {
+  let totalSellingValue = 0;
+  let totalPurchaseCost = 0;
+
+  for (const c of components) {
+    const qty = Math.max(1, Number(c.quantity) || 1);
+    const unitPrice = Number(c.unitPrice) || 0;
+    const totalVal =
+      c.totalValue !== undefined && c.totalValue !== null
+        ? Number(c.totalValue)
+        : unitPrice * qty;
+    const buyPrice = Math.max(0, Number(c.purchasePrice) || 0);
+
+    totalSellingValue += Math.max(0, totalVal);
+    totalPurchaseCost += buyPrice * qty;
+  }
+
+  totalSellingValue = Number(totalSellingValue.toFixed(2));
+  totalPurchaseCost = Number(totalPurchaseCost.toFixed(2));
+  const totalGrossProfit = Number((totalSellingValue - totalPurchaseCost).toFixed(2));
+  const overallProfitMargin =
+    totalSellingValue > 0
+      ? Number(((totalGrossProfit / totalSellingValue) * 100).toFixed(2))
+      : 0;
+
+  return {
+    totalSellingValue,
+    totalPurchaseCost,
+    totalGrossProfit,
+    overallProfitMargin,
+  };
+}
+

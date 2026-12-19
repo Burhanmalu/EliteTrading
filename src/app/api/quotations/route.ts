@@ -1,7 +1,9 @@
+// Technical Quotations API Handler - Updated with Brand & Profit Tracking
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession, hasPermission, logActivity } from "@/lib/auth";
-import { calculateSqFt, calculateQuotationTotals } from "@/lib/format";
+import { getSession, hasPermission, canAccessFinance, logActivity } from "@/lib/auth";
+import { calculateSqFt, calculateQuotationTotals, calculateQuotationProfitability } from "@/lib/format";
+import { getCompanyProfileByBrand, normalizeCompanyBrand } from "@/lib/company-profiles";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -10,8 +12,7 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const search = (searchParams.get("search") || "").trim();
   const status = (searchParams.get("status") || "").trim();
-  const customerId = (searchParams.get("customerId") || "").trim();
-  const projectId = (searchParams.get("projectId") || "").trim();
+  const companyBrand = (searchParams.get("companyBrand") || "").trim();
   const sortBy = searchParams.get("sortBy") || "quotationDate";
   const sortDir = searchParams.get("sortDir") === "asc" ? "asc" : "desc";
   const page = Math.max(1, Number(searchParams.get("page") || 1));
@@ -20,16 +21,17 @@ export async function GET(req: NextRequest) {
   const where: Record<string, unknown> = {};
   if (search) {
     where.OR = [
-      { quotationNumber: { contains: search } },
-      { referenceNumber: { contains: search } },
-      { salesperson: { contains: search } },
-      { customer: { name: { contains: search } } },
-      { project: { name: { contains: search } } },
+      { quotationNumber: { contains: search, mode: "insensitive" } },
+      { referenceNumber: { contains: search, mode: "insensitive" } },
+      { salesperson: { contains: search, mode: "insensitive" } },
+      { customerName: { contains: search, mode: "insensitive" } },
+      { customerPhone: { contains: search, mode: "insensitive" } },
+      { siteName: { contains: search, mode: "insensitive" } },
+      { customer: { name: { contains: search, mode: "insensitive" } } },
     ];
   }
   if (status && status !== "ALL") where.status = status;
-  if (customerId && customerId !== "ALL") where.customerId = customerId;
-  if (projectId && projectId !== "ALL") where.projectId = projectId;
+  if (companyBrand && companyBrand !== "ALL") where.companyBrand = normalizeCompanyBrand(companyBrand);
 
   const allowedSort: Record<string, string> = {
     quotationNumber: "quotationNumber",
@@ -40,20 +42,27 @@ export async function GET(req: NextRequest) {
   };
   const orderField = allowedSort[sortBy] || "quotationDate";
 
-  const [total, items] = await Promise.all([
+  const [total, rawItems] = await Promise.all([
     prisma.quotation.count({ where }),
     prisma.quotation.findMany({
       where,
       include: {
         customer: { select: { id: true, name: true, customerCode: true, mobile: true, alternateNumber: true } },
-        project: { select: { id: true, name: true, projectCode: true, siteName: true } },
-        convertedProject: { select: { id: true, name: true, projectCode: true } },
       },
       orderBy: { [orderField]: sortDir },
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
   ]);
+
+  const isFinance = canAccessFinance(session);
+  const items = isFinance
+    ? rawItems
+    : rawItems.map((q) => {
+        // Strip confidential finance metrics if not authorized
+        const { totalPurchaseCost, totalGrossProfit, overallProfitMargin, ...rest } = q as any;
+        return rest;
+      });
 
   return NextResponse.json({
     items,
@@ -73,35 +82,36 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const customerId = String(body.customerId || "").trim();
-    const projectId = body.projectId ? String(body.projectId).trim() : null;
+    const companyBrand = normalizeCompanyBrand(body.companyBrand);
+    const customerName = String(body.customerName || "").trim();
+    const customerPhone = body.customerPhone ? String(body.customerPhone).trim() : null;
+    const customerEmail = body.customerEmail ? String(body.customerEmail).trim() : null;
+    const customerAddress = body.customerAddress ? String(body.customerAddress).trim() : null;
 
-    if (!customerId) {
+    if (!customerName) {
       return NextResponse.json(
-        { error: "Customer is required" },
+        { error: "Customer Name is required" },
         { status: 400 }
       );
     }
 
-    const [customer, project, settings] = await Promise.all([
-      prisma.customer.findUnique({ where: { id: customerId } }),
-      projectId ? prisma.project.findUnique({ where: { id: projectId } }) : null,
-      prisma.companySetting.findUnique({ where: { id: "default" } }),
-    ]);
-
-    if (!customer) {
-      return NextResponse.json(
-        { error: "Selected Customer not found" },
-        { status: 404 }
-      );
-    }
-
-    const prefix = settings?.quotationPrefix || "ET";
+    const settings = await getCompanyProfileByBrand(companyBrand);
+    const prefix = settings?.quotationPrefix || (companyBrand === "NATIONAL" ? "NAT" : "ET");
     const year = new Date().getFullYear();
-    const count = await prisma.quotation.count();
-    const seq = String(count + 1).padStart(4, "0");
-    const quotationNumber =
-      body.quotationNumber?.trim() || `${prefix}-${year}-${seq}`;
+    const brandCount = await prisma.quotation.count({ where: { companyBrand } });
+    let seqNum = brandCount + 1;
+    const format = settings?.quotationNumberFormat || "{PREFIX}-{YEAR}-{SEQ}";
+    const buildNum = (seq: number) =>
+      format
+        .replace("{PREFIX}", prefix)
+        .replace("{YEAR}", String(year))
+        .replace("{SEQ}", String(seq).padStart(4, "0"));
+
+    let quotationNumber = body.quotationNumber?.trim() || buildNum(seqNum);
+    while (await prisma.quotation.findUnique({ where: { quotationNumber }, select: { id: true } })) {
+      seqNum += 1;
+      quotationNumber = buildNum(seqNum);
+    }
 
     const rawComponents = Array.isArray(body.components) ? body.components : [];
     const compData = rawComponents.map((c: Record<string, unknown>, idx: number) => {
@@ -116,6 +126,8 @@ export async function POST(req: NextRequest) {
         : Number((sqFtPerUnit * ratePerSqFt).toFixed(2));
       const totalValue = Number((unitPrice * quantity).toFixed(2));
 
+      const purchasePrice = Math.max(0, Number(c.purchasePrice) || 0);
+
       return {
         sortOrder: idx,
         code: String(c.code || `W${idx + 1}`),
@@ -123,7 +135,9 @@ export async function POST(req: NextRequest) {
         location: String(c.location || ""),
         productId: c.productId ? String(c.productId) : null,
         categoryName: String(c.categoryName || ""),
+        brandId: c.brandId ? String(c.brandId) : null,
         brandName: c.brandName ? String(c.brandName) : null,
+        purchasePrice,
         widthMm,
         heightMm,
         quantity,
@@ -180,6 +194,8 @@ export async function POST(req: NextRequest) {
       taxTreatment: body.taxTreatment || "EXCLUSIVE",
     });
 
+    const profitSummary = calculateQuotationProfitability(compData);
+
     let creatorId = session.id;
     const existingCreator = await prisma.user.findUnique({ where: { id: creatorId } });
     if (!existingCreator) {
@@ -196,13 +212,17 @@ export async function POST(req: NextRequest) {
         quotationNumber,
         baseQuotationNumber: quotationNumber,
         revisionNumber: 1,
-        customerId: customer.id,
-        projectId: project ? project.id : null,
+        companyBrand,
+        customerId: null,
+        customerName,
+        customerPhone,
+        customerEmail,
+        customerAddress,
         createdById: creatorId,
-        siteName: body.siteName || (project ? project.siteName : ""),
-        siteLocation: body.siteLocation || (project ? project.siteAddress : customer.billingAddress),
-        siteContactPerson: body.siteContactPerson || customer.contactPerson || customer.name,
-        siteContactNumber: body.siteContactNumber || customer.mobile,
+        siteName: String(body.siteName || "").trim(),
+        siteLocation: String(body.siteLocation || customerAddress || "").trim(),
+        siteContactPerson: body.siteContactPerson ? String(body.siteContactPerson).trim() : null,
+        siteContactNumber: body.siteContactNumber ? String(body.siteContactNumber).trim() : null,
         quotationDate: body.quotationDate ? new Date(body.quotationDate) : new Date(),
         validUntil: body.validUntil ? new Date(body.validUntil) : null,
         referenceNumber: body.referenceNumber || null,
@@ -227,26 +247,23 @@ export async function POST(req: NextRequest) {
         taxableAmount: totals.taxableAmount,
         gstAmount: totals.gstAmount,
         grandTotal: totals.grandTotal,
+        totalPurchaseCost: profitSummary.totalPurchaseCost,
+        totalGrossProfit: profitSummary.totalGrossProfit,
+        overallProfitMargin: profitSummary.overallProfitMargin,
         snapshotCustomerJson: JSON.stringify({
-          name: customer.name,
-          contactPerson: customer.contactPerson,
-          mobile: customer.mobile,
-          email: customer.email,
-          billingAddress: customer.billingAddress,
-          city: customer.city,
-          state: customer.state,
-          gstNumber: customer.gstNumber,
-          projectName: project?.name || body.siteName || `${customer.name} Project`,
-          siteName: project?.siteName || body.siteName || "Site",
+          name: customerName,
+          mobile: customerPhone,
+          email: customerEmail,
+          billingAddress: customerAddress,
+          siteName: body.siteName || "Site",
         }),
-        termsText: body.termsText || null,
+        termsText: body.termsText || settings?.defaultTermsText || null,
         components: {
           create: compData,
         },
       },
       include: {
         customer: true,
-        project: true,
         components: { orderBy: { sortOrder: "asc" } },
       },
     });
@@ -256,14 +273,14 @@ export async function POST(req: NextRequest) {
       action: "CREATE",
       entityType: "QUOTATION",
       entityId: quotation.id,
-      summary: `Created quotation ${quotation.quotationNumber} for ${customer.name}`,
+      summary: `Created quotation ${quotation.quotationNumber} (${companyBrand}) for ${customerName}`,
     });
 
     return NextResponse.json({ quotation }, { status: 201 });
-  } catch (error) {
+  } catch (error: any) {
     console.error("Create quotation error:", error);
     return NextResponse.json(
-      { error: "Failed to create quotation" },
+      { error: "Failed to create quotation", details: error?.message || String(error) },
       { status: 500 }
     );
   }

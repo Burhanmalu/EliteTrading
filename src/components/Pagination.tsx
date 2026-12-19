@@ -51,14 +51,14 @@ export function Pagination({
   const pages = getPageNumbers(safeCurrentPage, safeTotalPages);
 
   return (
-    <div className="px-4 py-3 bg-[#F7F8F4]/50 border-t border-[#E5EAE3] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#718075]">
+    <div className="px-4 py-3 bg-[#F6F7F3]/70 border-t border-[#E2E5DC] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#73786D]">
       {/* Record info on bottom-left */}
       <div>
         Showing{" "}
-        <span className="font-semibold text-[#1F2937]">
+        <span className="font-semibold text-[#252820]">
           {start}–{end}
         </span>{" "}
-        of <span className="font-semibold text-[#1F2937]">{totalRecords}</span> {recordLabel}
+        of <span className="font-semibold text-[#252820]">{totalRecords}</span> {recordLabel}
       </div>
 
       {/* Pagination controls on bottom-right */}
@@ -68,7 +68,7 @@ export function Pagination({
           type="button"
           disabled={safeCurrentPage <= 1 || isLoading}
           onClick={() => onPageChange(safeCurrentPage - 1)}
-          className="inline-flex items-center px-2.5 py-1.5 rounded-lg border border-[#E5EAE3] bg-white text-xs font-medium text-[#1F2937] hover:bg-[#F7F8F4] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          className="inline-flex items-center px-2.5 py-1.5 rounded-lg border border-[#E2E5DC] bg-white text-xs font-medium text-[#252820] hover:bg-[#E9EDE3] hover:text-[#465633] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
           aria-label="Previous page"
         >
           <ChevronLeft className="w-3.5 h-3.5 mr-1" />
@@ -81,7 +81,7 @@ export function Pagination({
             return (
               <span
                 key={`ellipsis-${idx}`}
-                className="min-w-[32px] h-8 flex items-center justify-center text-xs text-[#718075] select-none"
+                className="min-w-[32px] h-8 flex items-center justify-center text-xs text-[#73786D] select-none"
               >
                 ...
               </span>
@@ -95,10 +95,10 @@ export function Pagination({
               type="button"
               disabled={isLoading}
               onClick={() => onPageChange(p)}
-              className={`min-w-[32px] h-8 px-2 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center ${
+              className={`min-w-[32px] h-8 px-2 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center cursor-pointer ${
                 isSelected
-                  ? "bg-[#174535] text-white shadow-xs"
-                  : "border border-[#E5EAE3] bg-white text-[#1F2937] hover:bg-[#F7F8F4]"
+                  ? "bg-[#5D7043] text-white shadow-xs"
+                  : "border border-[#E2E5DC] bg-white text-[#252820] hover:bg-[#E9EDE3] hover:text-[#465633]"
               }`}
               aria-current={isSelected ? "page" : undefined}
             >
@@ -112,7 +112,7 @@ export function Pagination({
           type="button"
           disabled={safeCurrentPage >= safeTotalPages || isLoading}
           onClick={() => onPageChange(safeCurrentPage + 1)}
-          className="inline-flex items-center px-2.5 py-1.5 rounded-lg border border-[#E5EAE3] bg-white text-xs font-medium text-[#1F2937] hover:bg-[#F7F8F4] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          className="inline-flex items-center px-2.5 py-1.5 rounded-lg border border-[#E2E5DC] bg-white text-xs font-medium text-[#252820] hover:bg-[#E9EDE3] hover:text-[#465633] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
           aria-label="Next page"
         >
           <span>Next</span>

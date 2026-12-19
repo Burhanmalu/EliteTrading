@@ -68,6 +68,28 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ user: sessionUser });
   } catch (error) {
+    const err = error as { name?: string; code?: string; message?: string };
+    const isDbConnectionError =
+      err?.name === "PrismaClientInitializationError" ||
+      err?.code === "P1001" ||
+      err?.code === "P1002" ||
+      err?.code === "P1008" ||
+      err?.code === "P1017" ||
+      err?.code === "ECONNREFUSED" ||
+      err?.code === "ETIMEDOUT";
+
+    if (isDbConnectionError) {
+      console.error("Login database connectivity error:", {
+        name: err?.name,
+        code: err?.code,
+        message: err?.message,
+      });
+      return NextResponse.json(
+        { error: "Database service is temporarily unavailable. Please try again shortly." },
+        { status: 503 }
+      );
+    }
+
     console.error("Login error:", error);
     return NextResponse.json(
       { error: "Internal server error" },

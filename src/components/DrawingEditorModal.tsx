@@ -206,9 +206,9 @@ export function DrawingEditorModal({
 
   return (
     <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl border border-[#E5EAE3] w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white rounded-2xl shadow-2xl border border-[#E2E5DC] w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-[#E5EAE3] flex items-center justify-between bg-[#174535] text-white">
+        <div className="px-6 py-4 border-b border-[#E2E5DC] flex items-center justify-between bg-[#5D7043] text-white">
           <div className="flex items-center gap-2.5">
             <Sliders className="w-5 h-5 text-emerald-300" />
             <div>
@@ -229,7 +229,7 @@ export function DrawingEditorModal({
         </div>
 
         {/* Content Body: Left Controls, Right Live SVG CAD Preview */}
-        <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#E5EAE3]">
+        <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#E2E5DC]">
           {/* Left Column: Form & Configuration (7 cols) */}
           <form onSubmit={handleSubmit} id="drawing-editor-form" className="lg:col-span-7 p-5 space-y-4 overflow-y-auto">
             {/* Basic Info */}
@@ -241,7 +241,7 @@ export function DrawingEditorModal({
                   value={form.code}
                   onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
                   placeholder="e.g. UPVC-4T-01"
-                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-[#E5EAE3] rounded-lg text-[#1F2937]"
+                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-[#E2E5DC] rounded-lg text-[#252820]"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -251,7 +251,7 @@ export function DrawingEditorModal({
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   placeholder="e.g. 4 Track Sliding Window with Mesh"
-                  className="w-full px-3 py-2 text-xs font-semibold bg-white border border-[#E5EAE3] rounded-lg text-[#1F2937]"
+                  className="w-full px-3 py-2 text-xs font-semibold bg-white border border-[#E2E5DC] rounded-lg text-[#252820]"
                 />
               </div>
             </div>
@@ -262,7 +262,7 @@ export function DrawingEditorModal({
                 <select
                   value={form.categoryId}
                   onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
-                  className="w-full px-3 py-2 text-xs bg-white border border-[#E5EAE3] rounded-lg text-[#1F2937]"
+                  className="w-full px-3 py-2 text-xs bg-white border border-[#E2E5DC] rounded-lg text-[#252820]"
                 >
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -276,7 +276,7 @@ export function DrawingEditorModal({
                 <select
                   value={form.brandId}
                   onChange={(e) => setForm({ ...form, brandId: e.target.value })}
-                  className="w-full px-3 py-2 text-xs bg-white border border-[#E5EAE3] rounded-lg text-[#1F2937]"
+                  className="w-full px-3 py-2 text-xs bg-white border border-[#E2E5DC] rounded-lg text-[#252820]"
                 >
                   <option value="">No Brand</option>
                   {brands.map((b) => (
@@ -292,21 +292,21 @@ export function DrawingEditorModal({
                   type="number"
                   value={form.defaultRatePerSqFt}
                   onChange={(e) => setForm({ ...form, defaultRatePerSqFt: Number(e.target.value) || 0 })}
-                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-[#E5EAE3] rounded-lg text-[#174535]"
+                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-[#E2E5DC] rounded-lg text-[#5D7043]"
                 />
               </div>
             </div>
 
             {/* Drawing Model & Template Selector */}
-            <div className="bg-[#F7F8F4] border border-[#E5EAE3] rounded-xl p-3.5 space-y-3">
+            <div className="bg-[#F6F7F3] border border-[#E2E5DC] rounded-xl p-3.5 space-y-3">
               <div>
-                <label className="block text-[11px] font-bold text-[#174535] mb-1">
+                <label className="block text-[11px] font-bold text-[#5D7043] mb-1">
                   CAD Template Architecture
                 </label>
                 <select
                   value={form.drawingType}
                   onChange={(e) => handleDrawingTypeChange(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-semibold bg-white border border-[#E5EAE3] rounded-lg text-[#1F2937]"
+                  className="w-full px-3 py-2 text-xs font-semibold bg-white border border-[#E2E5DC] rounded-lg text-[#252820]"
                 >
                   {Object.entries(DRAWING_TYPE_LABELS).map(([k, lbl]) => (
                     <option key={k} value={k}>
@@ -414,7 +414,7 @@ export function DrawingEditorModal({
                   onClick={() => setActiveTab("PANELS")}
                   className={`pb-2 px-1 text-xs font-bold border-b-2 transition-colors ${
                     activeTab === "PANELS"
-                      ? "border-[#174535] text-[#174535]"
+                      ? "border-[#5D7043] text-[#5D7043]"
                       : "border-transparent text-slate-500 hover:text-slate-800"
                   }`}
                 >
@@ -426,7 +426,7 @@ export function DrawingEditorModal({
                     onClick={() => setActiveTab("VENTILATION")}
                     className={`pb-2 px-1 text-xs font-bold border-b-2 transition-colors ${
                       activeTab === "VENTILATION"
-                        ? "border-[#174535] text-[#174535]"
+                        ? "border-[#5D7043] text-[#5D7043]"
                         : "border-transparent text-slate-500 hover:text-slate-800"
                     }`}
                   >
@@ -438,7 +438,7 @@ export function DrawingEditorModal({
                 <button
                   type="button"
                   onClick={addPanel}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md bg-[#174535] text-white hover:bg-[#10382D]"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md bg-[#5D7043] text-white hover:bg-[#465633]"
                 >
                   <Plus className="w-3.5 h-3.5" /> Add Panel
                 </button>
@@ -451,7 +451,7 @@ export function DrawingEditorModal({
                 {drawingConfig.panels.map((p, idx) => (
                   <div
                     key={p.id || idx}
-                    className="p-3 bg-white border border-[#E5EAE3] rounded-lg shadow-xs grid grid-cols-12 gap-2 items-center text-xs"
+                    className="p-3 bg-white border border-[#E2E5DC] rounded-lg shadow-xs grid grid-cols-12 gap-2 items-center text-xs"
                   >
                     <div className="col-span-2">
                       <label className="block text-[9px] font-bold text-slate-400">Label</label>
@@ -548,7 +548,7 @@ export function DrawingEditorModal({
             {/* Ventilation Section Dimensions */}
             {activeTab === "VENTILATION" && isVentilationType && (
               <div className="p-4 bg-emerald-50/50 border border-emerald-200 rounded-xl space-y-3 text-xs">
-                <div className="font-bold text-[#174535]">Dedicated Fan &amp; Glass Section Heights</div>
+                <div className="font-bold text-[#5D7043]">Dedicated Fan &amp; Glass Section Heights</div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
                     <label className="block text-[10px] font-semibold text-slate-700 mb-1">Fan Section Height (mm)</label>
@@ -595,10 +595,10 @@ export function DrawingEditorModal({
           </form>
 
           {/* Right Column: Dynamic Live Technical Drawing CAD Preview (5 cols) */}
-          <div className="lg:col-span-5 p-5 bg-[#F7F8F4] flex flex-col justify-between overflow-y-auto">
+          <div className="lg:col-span-5 p-5 bg-[#F6F7F3] flex flex-col justify-between overflow-y-auto">
             <div>
               <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-bold tracking-wide uppercase text-[#174535] flex items-center gap-1.5">
+                <span className="text-xs font-bold tracking-wide uppercase text-[#5D7043] flex items-center gap-1.5">
                   <Eye className="w-4 h-4" /> Live Dynamic Drawing
                 </span>
                 <span className="text-[11px] font-mono text-slate-500">
@@ -607,7 +607,7 @@ export function DrawingEditorModal({
               </div>
 
               {/* Live Canvas */}
-              <div className="bg-white border border-[#E5EAE3] rounded-xl p-3 shadow-sm flex items-center justify-center">
+              <div className="bg-white border border-[#E2E5DC] rounded-xl p-3 shadow-sm flex items-center justify-center">
                 <TechnicalDrawingSvg
                   widthMm={form.defaultWidthMm}
                   heightMm={form.defaultHeightMm}
@@ -619,7 +619,7 @@ export function DrawingEditorModal({
               </div>
 
               {/* Specifications summary */}
-              <div className="mt-4 p-3 bg-white border border-[#E5EAE3] rounded-xl text-xs space-y-1.5 text-slate-600">
+              <div className="mt-4 p-3 bg-white border border-[#E2E5DC] rounded-xl text-xs space-y-1.5 text-slate-600">
                 <div className="flex justify-between">
                   <span className="text-slate-400">Total Panels:</span>
                   <span className="font-semibold text-slate-800">{drawingConfig.panels.length} sashes</span>
@@ -649,11 +649,11 @@ export function DrawingEditorModal({
             </div>
 
             {/* Bottom Actions */}
-            <div className="pt-4 border-t border-[#E5EAE3] flex items-center justify-end gap-2.5">
+            <div className="pt-4 border-t border-[#E2E5DC] flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 text-xs font-semibold rounded-lg border border-[#E5EAE3] bg-white text-slate-700 hover:bg-slate-100 transition-colors"
+                className="px-4 py-2 text-xs font-semibold rounded-lg border border-[#E2E5DC] bg-white text-slate-700 hover:bg-slate-100 transition-colors"
               >
                 Cancel
               </button>
@@ -661,7 +661,7 @@ export function DrawingEditorModal({
                 type="submit"
                 form="drawing-editor-form"
                 disabled={saving}
-                className="px-5 py-2 text-xs font-bold rounded-lg bg-[#174535] text-white hover:bg-[#10382D] transition-colors shadow-sm inline-flex items-center gap-1.5 disabled:opacity-50"
+                className="px-5 py-2 text-xs font-bold rounded-lg bg-[#5D7043] text-white hover:bg-[#465633] transition-colors shadow-sm inline-flex items-center gap-1.5 disabled:opacity-50"
               >
                 {saving ? "Saving..." : <><Check className="w-4 h-4" /> Save Drawing Template</>}
               </button>

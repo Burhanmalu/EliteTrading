@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
@@ -56,23 +57,70 @@ export async function verifySessionToken(token: string): Promise<SessionUser | n
   }
 }
 
-export async function getSession(): Promise<SessionUser | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(COOKIE_NAME)?.value;
-  if (!token) return null;
-  const user = await verifySessionToken(token);
-  if (!user) return null;
+const SESSION_CACHE_TTL_MS = 30_000;
+const globalForAuth = globalThis as unknown as {
+  sessionUserCache: Map<string, { user: SessionUser; expiresAt: number }> | undefined;
+  inflightSessionLookups: Map<string, Promise<SessionUser | null>> | undefined;
+};
+const sessionUserCache =
+  globalForAuth.sessionUserCache ?? new Map<string, { user: SessionUser; expiresAt: number }>();
+const inflightSessionLookups =
+  globalForAuth.inflightSessionLookups ?? new Map<string, Promise<SessionUser | null>>();
+if (process.env.NODE_ENV !== "production") {
+  globalForAuth.sessionUserCache = sessionUserCache;
+  globalForAuth.inflightSessionLookups = inflightSessionLookups;
+}
 
-  try {
-    const dbUser = await prisma.user.findFirst({
-      where: {
-        OR: [{ id: user.id }, { email: user.email }],
-        isActive: true,
-      },
-      include: { role: true },
-    });
+export function invalidateSessionCache(userId?: string) {
+  if (userId) {
+    sessionUserCache.delete(userId);
+  } else {
+    sessionUserCache.clear();
+  }
+}
 
-    if (dbUser) {
+async function fetchVerifiedSessionUser(user: SessionUser): Promise<SessionUser | null> {
+  const cached = sessionUserCache.get(user.id);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.user;
+  }
+
+  const existingInflight = inflightSessionLookups.get(user.id);
+  if (existingInflight) {
+    return existingInflight;
+  }
+
+  const lookupPromise = (async (): Promise<SessionUser | null> => {
+    try {
+      let dbUser = await prisma.user.findUnique({
+        where: { id: user.id },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          isActive: true,
+          role: { select: { name: true, permissions: true } },
+        },
+      });
+
+      if (!dbUser && user.email) {
+        dbUser = await prisma.user.findUnique({
+          where: { email: user.email },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            isActive: true,
+            role: { select: { name: true, permissions: true } },
+          },
+        });
+      }
+
+      if (!dbUser || !dbUser.isActive) {
+        sessionUserCache.delete(user.id);
+        return null;
+      }
+
       let permissions: string[] = [];
       try {
         permissions = JSON.parse(dbUser.role?.permissions || "[]");
@@ -80,21 +128,47 @@ export async function getSession(): Promise<SessionUser | null> {
         permissions = user.permissions;
       }
 
-      return {
+      const verified: SessionUser = {
         id: dbUser.id,
         name: dbUser.name,
         email: dbUser.email,
         roleName: dbUser.role?.name || user.roleName,
         permissions,
       };
-    } else {
-      return null;
+
+      sessionUserCache.set(user.id, {
+        user: verified,
+        expiresAt: Date.now() + SESSION_CACHE_TTL_MS,
+      });
+
+      return verified;
+    } catch (err) {
+      const e = err as { name?: string; code?: string; message?: string };
+      console.error("Error verifying user in getSession:", {
+        name: e?.name,
+        code: e?.code,
+        message: e?.message,
+      });
+      // JWT signature was already verified; fall back to JWT claims on transient DB connectivity errors
+      return user;
+    } finally {
+      inflightSessionLookups.delete(user.id);
     }
-  } catch (err) {
-    console.error("Error verifying user in getSession:", err);
-    return null;
-  }
+  })();
+
+  inflightSessionLookups.set(user.id, lookupPromise);
+  return lookupPromise;
 }
+
+export const getSession = cache(async (): Promise<SessionUser | null> => {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(COOKIE_NAME)?.value;
+  if (!token) return null;
+  const user = await verifySessionToken(token);
+  if (!user) return null;
+
+  return fetchVerifiedSessionUser(user);
+});
 
 export async function setSessionCookie(token: string) {
   const cookieStore = await cookies();
@@ -109,6 +183,13 @@ export async function setSessionCookie(token: string) {
 
 export async function clearSessionCookie() {
   const cookieStore = await cookies();
+  const token = cookieStore.get(COOKIE_NAME)?.value;
+  if (token) {
+    const user = await verifySessionToken(token);
+    if (user) {
+      sessionUserCache.delete(user.id);
+    }
+  }
   cookieStore.delete(COOKIE_NAME);
 }
 
@@ -116,6 +197,20 @@ export function hasPermission(user: SessionUser | null, perm: string): boolean {
   if (!user) return false;
   if (user.roleName === "ADMIN" || user.permissions.includes("*")) return true;
   return user.permissions.includes(perm);
+}
+
+export function canAccessFinance(user: SessionUser | null): boolean {
+  if (!user) return false;
+  if (
+    user.roleName === "ADMIN" ||
+    user.roleName === "FINANCE" ||
+    user.permissions.includes("*") ||
+    user.permissions.includes("finance:read") ||
+    user.permissions.includes("finance:manage")
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export async function logActivity(params: {

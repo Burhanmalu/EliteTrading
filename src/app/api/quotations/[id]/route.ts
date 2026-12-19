@@ -1,7 +1,9 @@
+// Individual Quotation API Route - Updated with Brand & Profit Tracking
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession, hasPermission, logActivity } from "@/lib/auth";
-import { calculateSqFt, calculateQuotationTotals } from "@/lib/format";
+import { getSession, hasPermission, canAccessFinance, logActivity } from "@/lib/auth";
+import { calculateSqFt, calculateQuotationTotals, calculateQuotationProfitability } from "@/lib/format";
+import { normalizeCompanyBrand } from "@/lib/company-profiles";
 
 export async function GET(
   _req: NextRequest,
@@ -11,21 +13,37 @@ export async function GET(
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await context.params;
-  const quotation = await prisma.quotation.findUnique({
+  const rawQuotation = await prisma.quotation.findUnique({
     where: { id },
     include: {
       customer: true,
       project: true,
-      components: { orderBy: { sortOrder: "asc" } },
+      components: {
+        orderBy: { sortOrder: "asc" },
+        include: { brand: true },
+      },
     },
   });
 
-  if (!quotation) {
+  if (!rawQuotation) {
     return NextResponse.json({ error: "Quotation not found" }, { status: 404 });
   }
 
+  const isFinance = canAccessFinance(session);
+  let quotation: any = rawQuotation;
+  if (!isFinance) {
+    const { totalPurchaseCost, totalGrossProfit, overallProfitMargin, ...qRest } = rawQuotation as any;
+    quotation = {
+      ...qRest,
+      components: rawQuotation.components.map((c: any) => {
+        const { purchasePrice, ...cRest } = c;
+        return cRest;
+      }),
+    };
+  }
+
   const revisions = await prisma.quotation.findMany({
-    where: { baseQuotationNumber: quotation.baseQuotationNumber },
+    where: { baseQuotationNumber: rawQuotation.baseQuotationNumber },
     select: {
       id: true,
       quotationNumber: true,
@@ -101,6 +119,8 @@ export async function PATCH(
           : Number((sqFtPerUnit * ratePerSqFt).toFixed(2));
       const totalValue = Number((unitPrice * quantity).toFixed(2));
 
+      const purchasePrice = Math.max(0, Number(c.purchasePrice) || 0);
+
       return {
         sortOrder: idx,
         code: String(c.code || `W${idx + 1}`),
@@ -108,7 +128,9 @@ export async function PATCH(
         location: String(c.location || ""),
         productId: c.productId ? String(c.productId) : null,
         categoryName: String(c.categoryName || ""),
+        brandId: c.brandId ? String(c.brandId) : null,
         brandName: c.brandName ? String(c.brandName) : null,
+        purchasePrice,
         widthMm,
         heightMm,
         quantity,
@@ -175,15 +197,23 @@ export async function PATCH(
       taxTreatment: body.taxTreatment || existing.taxTreatment,
     });
 
+    const profitSummary = calculateQuotationProfitability(compData);
+
     // Replace components cleanly inside transaction
     const quotation = await prisma.$transaction(async (tx) => {
       await tx.quotationComponent.deleteMany({ where: { quotationId: id } });
       return tx.quotation.update({
         where: { id },
         data: {
-          customerId: body.customerId || existing.customerId,
-          projectId: body.projectId || existing.projectId,
+          companyBrand: body.companyBrand !== undefined ? normalizeCompanyBrand(body.companyBrand) : existing.companyBrand,
+          customerName: body.customerName !== undefined ? String(body.customerName).trim() : existing.customerName,
+          customerPhone: body.customerPhone !== undefined ? (body.customerPhone ? String(body.customerPhone).trim() : null) : existing.customerPhone,
+          customerEmail: body.customerEmail !== undefined ? (body.customerEmail ? String(body.customerEmail).trim() : null) : existing.customerEmail,
+          customerAddress: body.customerAddress !== undefined ? (body.customerAddress ? String(body.customerAddress).trim() : null) : existing.customerAddress,
+          siteName: body.siteName ?? existing.siteName,
           siteLocation: body.siteLocation ?? existing.siteLocation,
+          siteContactPerson: body.siteContactPerson ?? existing.siteContactPerson,
+          siteContactNumber: body.siteContactNumber ?? existing.siteContactNumber,
           quotationDate: body.quotationDate
             ? new Date(body.quotationDate)
             : existing.quotationDate,
@@ -220,6 +250,9 @@ export async function PATCH(
           taxableAmount: totals.taxableAmount,
           gstAmount: totals.gstAmount,
           grandTotal: totals.grandTotal,
+          totalPurchaseCost: profitSummary.totalPurchaseCost,
+          totalGrossProfit: profitSummary.totalGrossProfit,
+          overallProfitMargin: profitSummary.overallProfitMargin,
           termsText: body.termsText ?? existing.termsText,
           components: {
             create: compData,
@@ -241,7 +274,19 @@ export async function PATCH(
       summary: `Updated quotation ${quotation.quotationNumber}`,
     });
 
-    return NextResponse.json({ quotation });
+    let returnQuotation: any = quotation;
+    if (!canAccessFinance(session)) {
+      const { totalPurchaseCost, totalGrossProfit, overallProfitMargin, ...qRest } = quotation as any;
+      returnQuotation = {
+        ...qRest,
+        components: quotation.components.map((c: any) => {
+          const { purchasePrice, ...cRest } = c;
+          return cRest;
+        }),
+      };
+    }
+
+    return NextResponse.json({ quotation: returnQuotation });
   } catch (error) {
     console.error("Update quotation error:", error);
     return NextResponse.json(

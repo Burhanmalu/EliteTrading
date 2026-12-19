@@ -10,20 +10,58 @@ export async function GET(req: NextRequest) {
   const search = (searchParams.get("search") || "").trim();
   const customerType = (searchParams.get("customerType") || "").trim();
   const city = (searchParams.get("city") || "").trim();
+  const randomCount = Math.min(50, Math.max(0, Number(searchParams.get("random") || 0)));
+  const selectedId = (searchParams.get("selectedId") || "").trim();
   const sortBy = searchParams.get("sortBy") || "createdAt";
   const sortDir = searchParams.get("sortDir") === "asc" ? "asc" : "desc";
   const page = Math.max(1, Number(searchParams.get("page") || 1));
   const pageSize = Math.min(100, Math.max(1, Number(searchParams.get("pageSize") || 10)));
 
+  if (randomCount > 0 && !search) {
+    const allIds = await prisma.customer.findMany({
+      select: { id: true },
+    });
+    // Fisher-Yates shuffle for unbiased random selection without duplicates
+    for (let i = allIds.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [allIds[i], allIds[j]] = [allIds[j], allIds[i]];
+    }
+    const pickedIds = allIds.slice(0, randomCount).map((c) => c.id);
+
+    const [items, selectedCustomer] = await Promise.all([
+      pickedIds.length > 0
+        ? prisma.customer.findMany({
+            where: { id: { in: pickedIds } },
+            include: { _count: { select: { projects: true, quotations: true } } },
+          })
+        : Promise.resolve([]),
+      selectedId
+        ? prisma.customer.findUnique({
+            where: { id: selectedId },
+            include: { _count: { select: { projects: true, quotations: true } } },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    return NextResponse.json({
+      items,
+      selectedCustomer,
+      total: allIds.length,
+      page: 1,
+      pageSize: items.length,
+      totalPages: 1,
+    });
+  }
+
   const where: Record<string, unknown> = {};
   if (search) {
     where.OR = [
-      { name: { contains: search } },
-      { customerCode: { contains: search } },
-      { contactPerson: { contains: search } },
-      { mobile: { contains: search } },
-      { email: { contains: search } },
-      { city: { contains: search } },
+      { name: { contains: search, mode: "insensitive" } },
+      { customerCode: { contains: search, mode: "insensitive" } },
+      { contactPerson: { contains: search, mode: "insensitive" } },
+      { mobile: { contains: search, mode: "insensitive" } },
+      { email: { contains: search, mode: "insensitive" } },
+      { city: { contains: search, mode: "insensitive" } },
     ];
   }
   if (customerType && customerType !== "ALL") {

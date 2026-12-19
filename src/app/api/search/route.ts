@@ -8,50 +8,26 @@ export async function GET(req: NextRequest) {
 
   const q = (new URL(req.url).searchParams.get("q") || "").trim();
   if (!q || q.length < 2) {
-    return NextResponse.json({ customers: [], projects: [], quotations: [] });
+    return NextResponse.json({ quotations: [] });
   }
 
-  const [customers, projects, quotations] = await Promise.all([
-    prisma.customer.findMany({
-      where: {
-        OR: [
-          { name: { contains: q } },
-          { customerCode: { contains: q } },
-          { mobile: { contains: q } },
-        ],
-      },
-      take: 5,
-      select: { id: true, name: true, customerCode: true, city: true },
-    }),
-    prisma.project.findMany({
-      where: {
-        OR: [
-          { name: { contains: q } },
-          { projectCode: { contains: q } },
-          { siteName: { contains: q } },
-        ],
-      },
-      take: 5,
-      select: { id: true, name: true, projectCode: true, status: true },
-    }),
-    prisma.quotation.findMany({
-      where: {
-        OR: [
-          { quotationNumber: { contains: q } },
-          { customer: { name: { contains: q } } },
-        ],
-      },
-      take: 5,
-      select: {
-        id: true,
-        quotationNumber: true,
-        status: true,
-        grandTotal: true,
-        customer: { select: { name: true } },
-      },
-    }),
-  ]);
+  const quotations = await prisma.quotation.findMany({
+    where: {
+      OR: [
+        { quotationNumber: { contains: q, mode: "insensitive" } },
+        { customer: { name: { contains: q, mode: "insensitive" } } },
+      ],
+    },
+    take: 8,
+    select: {
+      id: true,
+      quotationNumber: true,
+      status: true,
+      grandTotal: true,
+      customer: { select: { name: true } },
+    },
+    orderBy: { quotationDate: "desc" },
+  });
 
-  return NextResponse.json({ customers, projects, quotations });
+  return NextResponse.json({ quotations });
 }
-

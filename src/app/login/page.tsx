@@ -25,7 +25,7 @@ export default function LoginPage() {
       if (!res.ok) {
         setError(data.error || "Invalid credentials");
       } else {
-        router.push("/");
+        router.push("/quotations");
         router.refresh();
       }
     } catch {
@@ -36,29 +36,29 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex bg-[#123528]">
+    <div className="min-h-screen flex bg-[#364227]">
       {/* Left Architectural Branding */}
-      <div className="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-[#173D30] via-[#294C3B] to-[#123528] text-[#F3F0E3] p-12 flex-col justify-between relative overflow-hidden">
+      <div className="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-[#465633] via-[#5D7043] to-[#364227] text-white p-12 flex-col justify-between relative overflow-hidden">
         <div className="relative z-10">
           <div className="flex items-center gap-3.5 mb-10">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/logo.png"
               alt="EliteTrading Logo"
-              className="w-14 h-14 rounded-xl object-contain border border-white/15 bg-white/5 shadow-lg"
+              className="w-14 h-14 rounded-xl object-contain border border-white/20 bg-white/10 shadow-lg"
             />
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-[#F3F0E3]">EliteTrading</h1>
-              <p className="text-xs text-[#B2C6A5] tracking-widest uppercase">
+              <h1 className="text-2xl font-bold tracking-tight text-white">EliteTrading</h1>
+              <p className="text-xs text-[#E9EDE3] tracking-widest uppercase">
                 elitetradingfd.com
               </p>
             </div>
           </div>
 
-          <h2 className="text-4xl font-bold leading-tight max-w-lg mb-4 text-[#F3F0E3]">
+          <h2 className="text-4xl font-bold leading-tight max-w-lg mb-4 text-white">
             Architectural Doors, Windows &amp; Glass Quotation ERP
           </h2>
-          <p className="text-[#B2C6A5] text-base max-w-md leading-relaxed">
+          <p className="text-[#E9EDE3] text-base max-w-md leading-relaxed">
             Precision technical drawings, dynamic Sq.Ft. pricing, multi-brand uPVC &amp; Aluminium systems, and instant multi-page A4 quotation PDFs.
           </p>
         </div>
@@ -72,7 +72,7 @@ export default function LoginPage() {
           ].map((item) => (
             <div
               key={item}
-              className="bg-white/8 border border-[#8BA77A]/25 rounded-xl px-4 py-3 text-xs font-medium text-[#F3F0E3]"
+              className="bg-white/10 border border-[#E9EDE3]/30 rounded-xl px-4 py-3 text-xs font-medium text-white"
             >
               {item}
             </div>
@@ -82,14 +82,14 @@ export default function LoginPage() {
 
       {/* Right Login Form */}
       <div className="flex-1 flex items-center justify-center p-6 bg-[#F6F7F3]">
-        <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-[#DDE4DA] p-8">
+        <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-[#E2E5DC] p-8">
           <div className="mb-7">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#F3F0E3] text-[#294C3B] text-xs font-semibold mb-3 border border-[#DDE4DA]">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#294C3B]" />
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E9EDE3] text-[#465633] text-xs font-semibold mb-3 border border-[#E2E5DC]">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#5D7043]" />
               Secure ERP Portal
             </div>
-            <h2 className="text-2xl font-bold text-[#25382E]">Sign in to EliteTrading</h2>
-            <p className="text-sm text-[#718075] mt-1">
+            <h2 className="text-2xl font-bold text-[#252820]">Sign in to EliteTrading</h2>
+            <p className="text-sm text-[#73786D] mt-1">
               Enter your credentials to access the ERP workspace.
             </p>
           </div>
@@ -112,7 +112,7 @@ export default function LoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#294C3B]/20 focus:border-[#294C3B]"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-[#E2E5DC] text-sm text-[#252820] focus:outline-none focus:ring-2 focus:ring-[#5D7043]/20 focus:border-[#5D7043]"
                 />
               </div>
             </div>
@@ -128,7 +128,7 @@ export default function LoginPage() {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#294C3B]/20 focus:border-[#294C3B]"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-[#E2E5DC] text-sm text-[#252820] focus:outline-none focus:ring-2 focus:ring-[#5D7043]/20 focus:border-[#5D7043]"
                 />
               </div>
             </div>
@@ -136,14 +136,14 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2.5 px-4 rounded-lg bg-[#8BA77A] hover:bg-[#7b9969] text-[#123528] font-bold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60 shadow-sm"
+              className="w-full py-2.5 px-4 rounded-lg bg-[#5D7043] hover:bg-[#465633] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60 shadow-sm cursor-pointer"
             >
               {loading ? "Signing in..." : "Sign In"}
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
 
-          <div className="mt-6 pt-5 border-t border-[#DDE4DA]">
+          <div className="mt-6 pt-5 border-t border-[#E2E5DC]">
             <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2.5">
               Quick Login
             </div>
@@ -154,10 +154,10 @@ export default function LoginPage() {
                   setEmail("admin@elitetradingfd.com");
                   setPassword("Admin@123");
                 }}
-                className="w-full px-3 py-2 rounded-lg border border-[#DDE4DA] hover:bg-slate-50 text-xs font-medium text-slate-700 flex items-center justify-between"
+                className="w-full px-3 py-2 rounded-lg border border-[#E2E5DC] hover:bg-[#E9EDE3]/50 text-xs font-medium text-[#252820] flex items-center justify-between"
               >
                 <span>Administrator (Ali Asger)</span>
-                <span className="text-[10px] text-slate-400 font-mono">admin@elitetradingfd.com</span>
+                <span className="text-[10px] text-[#73786D] font-mono">admin@elitetradingfd.com</span>
               </button>
             </div>
           </div>

@@ -19,7 +19,6 @@ import {
   ChevronDown,
   CheckCircle,
   XCircle,
-  FolderKanban,
   X,
   Building2,
   FileText,
@@ -62,6 +61,10 @@ interface QuotationRow {
   id: string;
   quotationNumber: string;
   revisionNumber: number;
+  companyBrand?: string;
+  customerName?: string;
+  customerPhone?: string | null;
+  siteName?: string;
   quotationDate: string;
   totalComponents: number;
   totalSqFt: number;
@@ -69,10 +72,7 @@ interface QuotationRow {
   gstAmount: number;
   grandTotal: number;
   status: string;
-  projectId?: string | null;
   customer?: { id: string; name: string; customerCode: string; mobile?: string; alternateNumber?: string | null } | null;
-  project?: { id: string; name: string; projectCode: string } | null;
-  convertedProject?: { id: string; name: string; projectCode: string } | null;
 }
 
 interface PopoverState {
@@ -91,6 +91,7 @@ export function QuotationsListClient() {
   const [totalPages, setTotalPages] = useState(1);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("ALL");
+  const [companyBrand, setCompanyBrand] = useState("ALL");
   const [loading, setLoading] = useState(true);
   const [mounted, setMounted] = useState(false);
 
@@ -100,9 +101,7 @@ export function QuotationsListClient() {
 
   // Accept Quotation Modal State
   const [acceptModalQuote, setAcceptModalQuote] = useState<QuotationRow | null>(null);
-  const [suggestedProjectName, setSuggestedProjectName] = useState("");
   const [approving, setApproving] = useState(false);
-  const [approvalSuccessProject, setApprovalSuccessProject] = useState<{ id: string; projectCode: string; name: string } | null>(null);
 
   // Reject Quotation Modal State
   const [rejectModalQuote, setRejectModalQuote] = useState<QuotationRow | null>(null);
@@ -219,6 +218,7 @@ export function QuotationsListClient() {
     const params = new URLSearchParams({
       search: search.trim(),
       status,
+      companyBrand,
       page: String(page),
       pageSize: "10",
     });
@@ -235,7 +235,7 @@ export function QuotationsListClient() {
     } finally {
       setLoading(false);
     }
-  }, [search, status, page]);
+  }, [search, status, companyBrand, page]);
 
   useEffect(() => {
     const t = setTimeout(fetchQuotations, 180);
@@ -268,11 +268,9 @@ export function QuotationsListClient() {
   const openAcceptModal = (q: QuotationRow) => {
     setPopoverState(null);
     setAcceptModalQuote(q);
-    setSuggestedProjectName(`${q.customer?.name || "Client"} - Fenestration Project`);
-    setApprovalSuccessProject(null);
   };
 
-  // Confirm Approval & Auto-create Project
+  // Confirm Approval
   const handleConfirmApproval = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!acceptModalQuote) return;
@@ -282,9 +280,7 @@ export function QuotationsListClient() {
       const res = await fetch(`/api/quotations/${acceptModalQuote.id}/approve`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectName: suggestedProjectName.trim(),
-        }),
+        body: JSON.stringify({}),
       });
 
       const data = await res.json();
@@ -295,7 +291,7 @@ export function QuotationsListClient() {
         return;
       }
 
-      setApprovalSuccessProject(data.project);
+      setAcceptModalQuote(null);
       fetchQuotations();
     } catch (err) {
       console.error("Approval error:", err);
@@ -349,7 +345,8 @@ export function QuotationsListClient() {
     setWhatsAppError(null);
 
     // 1. Fetch / determine customer phone number
-    let rawPhone = q.customer?.mobile || q.customer?.alternateNumber;
+    const displayCustomerName = q.customerName || q.customer?.name || "Customer";
+    let rawPhone = q.customerPhone || q.customer?.mobile || q.customer?.alternateNumber;
 
     if (!rawPhone && q.customer?.id) {
       try {
@@ -365,7 +362,7 @@ export function QuotationsListClient() {
 
     if (!rawPhone) {
       setWhatsAppError(
-        `WhatsApp number missing for customer "${q.customer?.name || "Customer"}". Please add a mobile number in the Customers module.`
+        `WhatsApp number missing for customer "${displayCustomerName}". Please add a Customer Phone Number on the quotation.`
       );
       return;
     }
@@ -479,21 +476,21 @@ export function QuotationsListClient() {
       {/* 1. Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#1F2937]">Quotations</h1>
-          <p className="text-xs sm:text-sm text-[#718075] mt-0.5">
+          <h1 className="text-2xl font-bold tracking-tight text-[#252820]">Quotations</h1>
+          <p className="text-xs sm:text-sm text-[#73786D] mt-0.5">
             Architectural door &amp; window technical quotations with client approval workflow.
           </p>
         </div>
         <Link
           href="/quotations/new"
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#174535] text-white text-xs sm:text-sm font-semibold hover:bg-[#10382D] transition-colors shadow-sm shrink-0"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#5D7043] text-white text-xs sm:text-sm font-semibold hover:bg-[#465633] transition-colors shadow-sm shrink-0"
         >
           <Plus className="w-4 h-4" /> Create Quotation
         </Link>
       </div>
 
       {/* 2. Search and Filter Toolbar */}
-      <div className="bg-white rounded-xl border border-[#E5EAE3] p-3 sm:p-3.5 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+      <div className="bg-white rounded-xl border border-[#E2E5DC] p-3 sm:p-3.5 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
         <div className="flex flex-1 items-center gap-3">
           {/* Search Input */}
           <div className="relative flex-1 max-w-md">
@@ -506,7 +503,7 @@ export function QuotationsListClient() {
                 setPage(1);
               }}
               placeholder="Search by quote #, customer, project..."
-              className="w-full pl-9 pr-9 py-2 text-xs sm:text-sm bg-[#F7F8F4]/50 border border-[#E5EAE3] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#174535]/15 focus:border-[#174535] transition-all placeholder:text-slate-400 text-[#1F2937]"
+              className="w-full pl-9 pr-9 py-2 text-xs sm:text-sm bg-[#F6F7F3]/50 border border-[#E2E5DC] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#5D7043]/15 focus:border-[#5D7043] transition-all placeholder:text-slate-400 text-[#252820]"
             />
             {search && (
               <button
@@ -530,7 +527,7 @@ export function QuotationsListClient() {
                 setStatus(e.target.value);
                 setPage(1);
               }}
-              className="w-full px-3 py-2 text-xs sm:text-sm border border-[#E5EAE3] rounded-lg bg-white text-[#1F2937] focus:outline-none focus:ring-2 focus:ring-[#174535]/15 focus:border-[#174535] transition-all cursor-pointer font-medium"
+              className="w-full px-3 py-2 text-xs sm:text-sm border border-[#E2E5DC] rounded-lg bg-white text-[#252820] focus:outline-none focus:ring-2 focus:ring-[#5D7043]/15 focus:border-[#5D7043] transition-all cursor-pointer font-medium"
             >
               <option value="ALL">All Statuses</option>
               <option value="Draft">Draft</option>
@@ -540,58 +537,76 @@ export function QuotationsListClient() {
               <option value="Expired">Expired</option>
             </select>
           </div>
+
+          <div className="w-full sm:w-44 shrink-0">
+            <select
+              value={companyBrand}
+              onChange={(e) => {
+                setCompanyBrand(e.target.value);
+                setPage(1);
+              }}
+              className="w-full px-3 py-2 text-xs sm:text-sm border border-[#E2E5DC] rounded-lg bg-white text-[#252820] focus:outline-none focus:ring-2 focus:ring-[#5D7043]/15 focus:border-[#5D7043] transition-all cursor-pointer font-medium"
+            >
+              <option value="ALL">All Companies</option>
+              <option value="ELITE_TRADING">EliteTrading</option>
+              <option value="NATIONAL">National</option>
+            </select>
+          </div>
         </div>
 
         {/* Counter and Filter Reset */}
-        <div className="flex items-center justify-between md:justify-end gap-3 pt-2 md:pt-0 border-t md:border-t-0 border-[#E5EAE3]">
-          {(search || status !== "ALL") && (
+        <div className="flex items-center justify-between md:justify-end gap-3 pt-2 md:pt-0 border-t md:border-t-0 border-[#E2E5DC]">
+          {(search || status !== "ALL" || companyBrand !== "ALL") && (
             <button
-              onClick={clearFilters}
-              className="text-xs text-[#174535] hover:text-[#10382D] font-medium underline underline-offset-2 transition-colors"
+              onClick={() => {
+                clearFilters();
+                setCompanyBrand("ALL");
+              }}
+              className="text-xs text-[#5D7043] hover:text-[#465633] font-medium underline underline-offset-2 transition-colors"
             >
               Reset filters
             </button>
           )}
-          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-[#F7F8F4] text-[#174535] border border-[#E5EAE3] whitespace-nowrap">
+          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-[#F6F7F3] text-[#5D7043] border border-[#E2E5DC] whitespace-nowrap">
             {total} {total === 1 ? "Quotation" : "Quotations"}
           </span>
         </div>
       </div>
 
       {/* 3. Table / Cards */}
-      <div className="bg-white rounded-xl border border-[#E5EAE3] shadow-sm overflow-hidden">
+      <div className="bg-white rounded-xl border border-[#E2E5DC] shadow-sm overflow-hidden">
         {loading ? (
           <div className="px-4 py-16 text-center text-slate-400 text-sm">
-            <div className="w-7 h-7 border-2 border-[#174535] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+            <div className="w-7 h-7 border-2 border-[#5D7043] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
             Loading quotations...
           </div>
         ) : items.length === 0 ? (
           <div className="px-4 py-16 text-center">
-            <div className="w-14 h-14 rounded-2xl bg-[#F7F8F4] text-[#174535] border border-[#E5EAE3] flex items-center justify-center mx-auto mb-3.5 shadow-sm">
+            <div className="w-14 h-14 rounded-2xl bg-[#F6F7F3] text-[#5D7043] border border-[#E2E5DC] flex items-center justify-center mx-auto mb-3.5 shadow-sm">
               <FileSpreadsheet className="w-7 h-7" />
             </div>
             {search || status !== "ALL" ? (
               <>
-                <h3 className="text-base font-bold text-[#1F2937]">No matching quotations</h3>
-                <p className="text-xs sm:text-sm text-[#718075] mt-1 mb-5 max-w-sm mx-auto">
+                <h3 className="text-base font-bold text-[#252820]">No matching quotations</h3>
+                <p className="text-xs sm:text-sm text-[#73786D] mt-1 mb-5 max-w-sm mx-auto">
                   No quotations found matching your current filter criteria.
                 </p>
                 <button
                   onClick={clearFilters}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#F7F8F4] text-[#174535] border border-[#E5EAE3] text-xs font-semibold hover:bg-[#E5EAE3]/50 transition-colors"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#F6F7F3] text-[#5D7043] border border-[#E2E5DC] text-xs font-semibold hover:bg-[#E2E5DC]/50 transition-colors"
                 >
                   Clear Filters
                 </button>
               </>
             ) : (
               <>
-                <h3 className="text-base font-bold text-[#1F2937]">No Quotations Yet</h3>
-                <p className="text-xs sm:text-sm text-[#718075] mt-1 mb-5 max-w-sm mx-auto">
+                <h3 className="text-base font-bold text-[#252820]">No Quotations Yet</h3>
+                <p className="text-xs sm:text-sm text-[#73786D] mt-1 mb-5 max-w-sm mx-auto">
                   Create your first architectural door &amp; window quotation to begin.
                 </p>
                 <Link
                   href="/quotations/new"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#174535] text-white text-xs font-semibold hover:bg-[#10382D] shadow-sm transition-colors"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#5D7043] text-white text-xs font-semibold hover:bg-[#465633] shadow-sm transition-colors"
                 >
                   <Plus className="w-4 h-4" /> Create Quotation
                 </Link>
@@ -603,11 +618,12 @@ export function QuotationsListClient() {
             {/* Desktop Table View */}
             <div className="hidden lg:block overflow-x-auto">
               <table className="w-full text-xs sm:text-sm text-left border-collapse">
-                <thead className="bg-[#F7F8F4] border-b border-[#E5EAE3] text-[11px] font-semibold text-[#718075] uppercase tracking-wider">
+                <thead className="bg-[#F6F7F3] border-b border-[#E2E5DC] text-[11px] font-semibold text-[#73786D] uppercase tracking-wider">
                   <tr>
                     <th className="px-4 py-3 whitespace-nowrap">Quotation #</th>
+                    <th className="px-4 py-3 whitespace-nowrap">Company</th>
                     <th className="px-4 py-3 whitespace-nowrap">Customer</th>
-                    <th className="px-4 py-3 whitespace-nowrap">Project</th>
+                    <th className="px-4 py-3 whitespace-nowrap">Site Name</th>
                     <th className="px-4 py-3 whitespace-nowrap">Date</th>
                     <th className="px-4 py-3 text-center whitespace-nowrap">Items</th>
                     <th className="px-4 py-3 text-right whitespace-nowrap">Sq.Ft.</th>
@@ -616,25 +632,22 @@ export function QuotationsListClient() {
                     <th className="px-4 py-3 text-right whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E5EAE3]">
+                <tbody className="divide-y divide-[#E2E5DC]">
                   {items.map((q) => {
-                    const linkedProjectId = q.convertedProject?.id || q.project?.id || q.projectId;
-                    const linkedProjectCode = q.convertedProject?.projectCode || q.project?.projectCode;
                     const isSent = q.status === "Sent";
-                    const isApproved = q.status === "Approved";
                     const isPopoverOpen = popoverState?.quote.id === q.id;
 
                     return (
                       <tr
                         key={q.id}
-                        className="hover:bg-[#F7F8F4]/80 transition-colors group"
+                        className="hover:bg-[#F6F7F3]/80 transition-colors group"
                       >
                         {/* Quotation Number */}
                         <td className="px-4 py-3.5 whitespace-nowrap align-middle">
                           <div className="flex items-center gap-2">
                             <Link
                               href={`/quotations/${q.id}`}
-                              className="font-mono text-xs font-bold text-[#174535] bg-[#174535]/5 px-2 py-0.5 rounded border border-[#174535]/15 hover:bg-[#174535]/10 transition-colors"
+                              className="font-mono text-xs font-bold text-[#5D7043] bg-[#5D7043]/5 px-2 py-0.5 rounded border border-[#5D7043]/15 hover:bg-[#5D7043]/10 transition-colors"
                             >
                               {q.quotationNumber}
                             </Link>
@@ -646,42 +659,42 @@ export function QuotationsListClient() {
                           </div>
                         </td>
 
+                        {/* Company */}
+                        <td className="px-4 py-3.5 align-middle whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                              q.companyBrand === "NATIONAL"
+                                ? "bg-[#1E3A5F]/10 text-[#1E3A5F] border border-[#1E3A5F]/20"
+                                : "bg-[#5D7043]/10 text-[#5D7043] border border-[#5D7043]/20"
+                            }`}
+                          >
+                            {q.companyBrand === "NATIONAL" ? "National" : "EliteTrading"}
+                          </span>
+                        </td>
+
                         {/* Customer */}
                         <td className="px-4 py-3.5 align-middle max-w-[180px]">
                           <div className="flex flex-col">
-                            {q.customer ? (
-                              <Link
-                                href={`/customers/${q.customer.id}`}
-                                className="font-semibold text-sm text-[#1F2937] hover:text-[#174535] truncate"
-                              >
-                                {q.customer.name}
-                              </Link>
-                            ) : (
-                              <span className="text-slate-500 font-medium">Direct Customer</span>
-                            )}
-                            {q.customer?.mobile && (
-                              <span className="text-[11px] text-[#718075]">{q.customer.mobile}</span>
+                            <span className="font-semibold text-sm text-[#252820] truncate">
+                              {q.customerName || q.customer?.name || "Direct Customer"}
+                            </span>
+                            {(q.customerPhone || q.customer?.mobile) && (
+                              <span className="text-[11px] text-[#73786D]">
+                                {q.customerPhone || q.customer?.mobile}
+                              </span>
                             )}
                           </div>
                         </td>
 
-                        {/* Project */}
-                        <td className="px-4 py-3.5 align-middle max-w-[180px]">
-                          {linkedProjectId ? (
-                            <Link
-                              href={`/projects/${linkedProjectId}`}
-                              className="inline-flex items-center gap-1 text-xs font-semibold text-[#174535] hover:underline"
-                            >
-                              <FolderKanban className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate">{linkedProjectCode || q.project?.name || "View Project"}</span>
-                            </Link>
-                          ) : (
-                            <span className="text-xs text-slate-400">—</span>
-                          )}
+                        {/* Site Name */}
+                        <td className="px-4 py-3.5 align-middle max-w-[160px]">
+                          <span className="text-xs text-[#252820] truncate block">
+                            {q.siteName || "—"}
+                          </span>
                         </td>
 
                         {/* Date */}
-                        <td className="px-4 py-3.5 align-middle text-xs text-[#718075] whitespace-nowrap">
+                        <td className="px-4 py-3.5 align-middle text-xs text-[#73786D] whitespace-nowrap">
                           {formatDate(q.quotationDate)}
                         </td>
 
@@ -698,7 +711,7 @@ export function QuotationsListClient() {
                         </td>
 
                         {/* Grand Total */}
-                        <td className="px-4 py-3.5 align-middle text-right font-bold text-sm text-[#1F2937] whitespace-nowrap">
+                        <td className="px-4 py-3.5 align-middle text-right font-bold text-sm text-[#252820] whitespace-nowrap">
                           {formatINR(q.grandTotal)}
                         </td>
 
@@ -727,15 +740,6 @@ export function QuotationsListClient() {
                           ) : (
                             <div className="inline-flex items-center gap-1.5">
                               <StatusBadge status={q.status} />
-                              {isApproved && linkedProjectId && (
-                                <Link
-                                  href={`/projects/${linkedProjectId}`}
-                                  className="p-1 rounded text-[#174535] hover:bg-emerald-50"
-                                  title={`View Linked Project (${linkedProjectCode || "PRJ"})`}
-                                >
-                                  <FolderKanban className="w-3.5 h-3.5" />
-                                </Link>
-                              )}
                             </div>
                           )}
                         </td>
@@ -743,33 +747,23 @@ export function QuotationsListClient() {
                         {/* Actions */}
                         <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1 justify-end">
-                            {/* If Approved, direct project shortcut */}
-                            {isApproved && linkedProjectId && (
-                              <Link
-                                href={`/projects/${linkedProjectId}`}
-                                className="p-1.5 rounded-md text-emerald-700 hover:bg-emerald-50 transition-colors"
-                                title="View Associated Project"
-                              >
-                                <FolderKanban className="w-4 h-4" />
-                              </Link>
-                            )}
                             <Link
                               href={`/quotations/${q.id}`}
-                              className="p-1.5 rounded-md text-[#718075] hover:text-[#174535] hover:bg-emerald-50 transition-colors"
+                              className="p-1.5 rounded-md text-[#73786D] hover:text-[#5D7043] hover:bg-emerald-50 transition-colors"
                               title="View Quotation"
                             >
                               <Eye className="w-4 h-4" />
                             </Link>
                             <Link
                               href={`/quotations/${q.id}/edit`}
-                              className="p-1.5 rounded-md text-[#718075] hover:text-amber-700 hover:bg-amber-50 transition-colors"
+                              className="p-1.5 rounded-md text-[#73786D] hover:text-amber-700 hover:bg-amber-50 transition-colors"
                               title="Edit"
                             >
                               <Edit2 className="w-4 h-4" />
                             </Link>
                             <button
                               onClick={() => handleDuplicate(q.id)}
-                              className="p-1.5 rounded-md text-[#718075] hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                              className="p-1.5 rounded-md text-[#73786D] hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
                               title="Duplicate"
                             >
                               <Copy className="w-4 h-4" />
@@ -788,21 +782,21 @@ export function QuotationsListClient() {
                             </button>
                             <a
                               href={`/api/quotations/${q.id}/pdf`}
-                              className="p-1.5 rounded-md text-[#718075] hover:text-emerald-700 hover:bg-emerald-50 transition-colors"
+                              className="p-1.5 rounded-md text-[#73786D] hover:text-emerald-700 hover:bg-emerald-50 transition-colors"
                               title="Download PDF"
                             >
                               <FileDown className="w-4 h-4" />
                             </a>
                             <Link
                               href={`/quotations/${q.id}?print=1`}
-                              className="p-1.5 rounded-md text-[#718075] hover:text-slate-800 hover:bg-slate-100 transition-colors"
+                              className="p-1.5 rounded-md text-[#73786D] hover:text-slate-800 hover:bg-slate-100 transition-colors"
                               title="Print"
                             >
                               <Printer className="w-4 h-4" />
                             </Link>
                             <button
                               onClick={() => handleDelete(q)}
-                              className="p-1.5 rounded-md text-[#718075] hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                              className="p-1.5 rounded-md text-[#73786D] hover:text-rose-600 hover:bg-rose-50 transition-colors"
                               title="Delete"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -817,12 +811,9 @@ export function QuotationsListClient() {
             </div>
 
             {/* Mobile / Tablet Cards View */}
-            <div className="block lg:hidden divide-y divide-[#E5EAE3]">
+            <div className="block lg:hidden divide-y divide-[#E2E5DC]">
               {items.map((q) => {
-                const linkedProjectId = q.convertedProject?.id || q.project?.id || q.projectId;
-                const linkedProjectCode = q.convertedProject?.projectCode || q.project?.projectCode;
                 const isSent = q.status === "Sent";
-                const isApproved = q.status === "Approved";
                 const isPopoverOpen = popoverState?.quote.id === q.id;
 
                 return (
@@ -830,7 +821,7 @@ export function QuotationsListClient() {
                     {/* Header Row */}
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-[#174535] bg-[#174535]/5 px-2 py-0.5 rounded border border-[#174535]/15">
+                        <span className="font-mono text-xs font-bold text-[#5D7043] bg-[#5D7043]/5 px-2 py-0.5 rounded border border-[#5D7043]/15">
                           {q.quotationNumber}
                         </span>
                         {q.revisionNumber > 1 && (
@@ -864,61 +855,58 @@ export function QuotationsListClient() {
                       )}
                     </div>
 
-                    {/* Customer & Project */}
-                    <div>
-                      <div className="font-bold text-sm text-[#1F2937]">
-                        {q.customer?.name || "Direct Customer"}
-                      </div>
-                      {linkedProjectId && (
-                        <div className="text-xs text-[#174535] flex items-center gap-1 mt-0.5 font-medium">
-                          <FolderKanban className="w-3.5 h-3.5" />
-                          <span>Project: {linkedProjectCode || "Linked"}</span>
+                    {/* Customer & Company */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-sm text-[#252820]">
+                          {q.customerName || q.customer?.name || "Direct Customer"}
                         </div>
-                      )}
+                        {q.siteName && (
+                          <div className="text-[11px] text-[#73786D]">{q.siteName}</div>
+                        )}
+                      </div>
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                          q.companyBrand === "NATIONAL"
+                            ? "bg-[#1E3A5F]/10 text-[#1E3A5F] border border-[#1E3A5F]/20"
+                            : "bg-[#5D7043]/10 text-[#5D7043] border border-[#5D7043]/20"
+                        }`}
+                      >
+                        {q.companyBrand === "NATIONAL" ? "National" : "EliteTrading"}
+                      </span>
                     </div>
 
                     {/* Quick Stats Grid */}
-                    <div className="grid grid-cols-3 gap-2 bg-[#F7F8F4] p-2.5 rounded-lg border border-[#E5EAE3] text-xs">
+                    <div className="grid grid-cols-3 gap-2 bg-[#F6F7F3] p-2.5 rounded-lg border border-[#E2E5DC] text-xs">
                       <div>
                         <div className="text-[10px] text-slate-400 uppercase font-semibold">Date</div>
-                        <div className="font-medium text-[#1F2937]">{formatDate(q.quotationDate)}</div>
+                        <div className="font-medium text-[#252820]">{formatDate(q.quotationDate)}</div>
                       </div>
                       <div>
                         <div className="text-[10px] text-slate-400 uppercase font-semibold">Components</div>
-                        <div className="font-medium text-[#1F2937]">
+                        <div className="font-medium text-[#252820]">
                           {q.totalComponents} items ({formatNumber(q.totalSqFt)} sqft)
                         </div>
                       </div>
                       <div className="text-right">
                         <div className="text-[10px] text-slate-400 uppercase font-semibold">Grand Total</div>
-                        <div className="font-bold text-[#174535]">{formatINR(q.grandTotal)}</div>
+                        <div className="font-bold text-[#5D7043]">{formatINR(q.grandTotal)}</div>
                       </div>
                     </div>
 
                     {/* Actions */}
-                    <div className="flex items-center justify-between pt-1">
-                      {isApproved && linkedProjectId ? (
-                        <Link
-                          href={`/projects/${linkedProjectId}`}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#174535] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200"
-                        >
-                          <FolderKanban className="w-3.5 h-3.5" /> View Project
-                        </Link>
-                      ) : (
-                        <div />
-                      )}
-
+                    <div className="flex items-center justify-end pt-1">
                       <div className="flex items-center gap-1">
                         <Link
                           href={`/quotations/${q.id}`}
-                          className="p-1.5 rounded-md border border-[#E5EAE3] text-[#718075] hover:text-[#174535]"
+                          className="p-1.5 rounded-md border border-[#E2E5DC] text-[#73786D] hover:text-[#5D7043]"
                           title="View"
                         >
                           <Eye className="w-4 h-4" />
                         </Link>
                         <Link
                           href={`/quotations/${q.id}/edit`}
-                          className="p-1.5 rounded-md border border-[#E5EAE3] text-[#718075] hover:text-amber-700"
+                          className="p-1.5 rounded-md border border-[#E2E5DC] text-[#73786D] hover:text-amber-700"
                           title="Edit"
                         >
                           <Edit2 className="w-4 h-4" />
@@ -937,14 +925,14 @@ export function QuotationsListClient() {
                         </button>
                         <a
                           href={`/api/quotations/${q.id}/pdf`}
-                          className="p-1.5 rounded-md border border-[#E5EAE3] text-[#718075] hover:text-emerald-700"
+                          className="p-1.5 rounded-md border border-[#E2E5DC] text-[#73786D] hover:text-emerald-700"
                           title="PDF"
                         >
                           <FileDown className="w-4 h-4" />
                         </a>
                         <button
                           onClick={() => handleDelete(q)}
-                          className="p-1.5 rounded-md border border-[#E5EAE3] text-[#718075] hover:text-rose-600"
+                          className="p-1.5 rounded-md border border-[#E2E5DC] text-[#73786D] hover:text-rose-600"
                           title="Delete"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -983,9 +971,9 @@ export function QuotationsListClient() {
               left: `${popoverState.left}px`,
               zIndex: 99999,
             }}
-            className="w-48 bg-white rounded-xl shadow-2xl border border-[#E5EAE3] py-1 animate-in fade-in zoom-in-95 duration-100 text-left select-none pointer-events-auto"
+            className="w-48 bg-white rounded-xl shadow-2xl border border-[#E2E5DC] py-1 animate-in fade-in zoom-in-95 duration-100 text-left select-none pointer-events-auto"
           >
-            <div className="px-3 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-[#E5EAE3]">
+            <div className="px-3 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-[#E2E5DC]">
               Approval Action
             </div>
             <button
@@ -1019,16 +1007,16 @@ export function QuotationsListClient() {
       {/* 5. Accept Quotation Confirmation Modal */}
       {acceptModalQuote && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-[#E5EAE3] w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl border border-[#E2E5DC] w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             {/* Modal Header */}
-            <div className="px-6 py-4 bg-[#F7F8F4] border-b border-[#E5EAE3] flex items-center justify-between">
+            <div className="px-6 py-4 bg-[#F6F7F3] border-b border-[#E2E5DC] flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center">
                   <CheckCircle className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-[#1F2937]">Accept Quotation</h3>
-                  <p className="text-[11px] text-[#718075]">Approve quotation and create project record</p>
+                  <h3 className="text-base font-bold text-[#252820]">Accept Quotation</h3>
+                  <p className="text-[11px] text-[#73786D]">Approve quotation and create project record</p>
                 </div>
               </div>
               <button
@@ -1040,87 +1028,46 @@ export function QuotationsListClient() {
             </div>
 
             {/* Modal Content */}
-            {approvalSuccessProject ? (
-              <div className="p-6 space-y-4 text-center">
-                <div className="w-12 h-12 rounded-full bg-emerald-100 text-[#174535] flex items-center justify-center mx-auto">
-                  <CheckCircle className="w-6 h-6" />
-                </div>
-                <h4 className="text-lg font-bold text-[#1F2937]">Quotation Approved Successfully!</h4>
-                <p className="text-xs sm:text-sm text-[#718075]">
-                  A new project <strong>{approvalSuccessProject.projectCode}</strong> has been automatically created with all specifications and components.
-                </p>
-                <div className="pt-2 flex items-center justify-center gap-3">
-                  <button
-                    onClick={() => setAcceptModalQuote(null)}
-                    className="px-4 py-2 rounded-lg border border-[#E5EAE3] text-xs font-semibold text-[#1F2937] hover:bg-[#F7F8F4]"
-                  >
-                    Close
-                  </button>
-                  <Link
-                    href={`/projects/${approvalSuccessProject.id}`}
-                    className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#174535] text-white text-xs font-semibold hover:bg-[#10382D] shadow-sm"
-                  >
-                    <FolderKanban className="w-4 h-4" /> Open Project
-                  </Link>
-                </div>
-              </div>
-            ) : (
               <form onSubmit={handleConfirmApproval} className="p-6 space-y-4">
                 {/* Quotation Details Summary */}
-                <div className="bg-[#F7F8F4] border border-[#E5EAE3] rounded-xl p-4 space-y-2 text-xs">
+                <div className="bg-[#F6F7F3] border border-[#E2E5DC] rounded-xl p-4 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="text-slate-500">Quotation Number:</span>
-                    <span className="font-mono font-bold text-[#174535]">{acceptModalQuote.quotationNumber}</span>
+                    <span className="font-mono font-bold text-[#5D7043]">{acceptModalQuote.quotationNumber}</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-slate-500">Customer Name:</span>
-                    <span className="font-semibold text-[#1F2937]">
+                    <span className="font-semibold text-[#252820]">
                       {acceptModalQuote.customer?.name || "Direct Customer"}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between pt-1 border-t border-[#E5EAE3]">
+                  <div className="flex items-center justify-between pt-1 border-t border-[#E2E5DC]">
                     <span className="text-slate-700 font-semibold">Grand Total:</span>
-                    <span className="font-bold text-sm text-[#174535]">{formatINR(acceptModalQuote.grandTotal)}</span>
+                    <span className="font-bold text-sm text-[#5D7043]">{formatINR(acceptModalQuote.grandTotal)}</span>
                   </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#1F2937] mb-1">
-                    Project Name <span className="font-normal text-slate-400">(confirm or edit)</span>
-                  </label>
-                  <input
-                    required
-                    value={suggestedProjectName}
-                    onChange={(e) => setSuggestedProjectName(e.target.value)}
-                    placeholder="Enter project name"
-                    className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-[#E5EAE3] bg-white text-[#1F2937] focus:outline-none focus:ring-2 focus:ring-[#174535]/15 focus:border-[#174535]"
-                  />
-                  <p className="text-[11px] text-[#718075] mt-1">
-                    This project will automatically receive all components, drawings, and values from this quotation.
-                  </p>
                 </div>
 
                 <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-start gap-2">
                   <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                   <span>
-                    Are you sure you want to approve this quotation? The project status will initially be set to{" "}
-                    <strong>Approved – Installation Pending</strong>.
+                    Are you sure you want to approve this quotation? Its status will be updated to{" "}
+                    <strong>Approved</strong>.
                   </span>
                 </div>
 
                 {/* Footer Buttons */}
-                <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#E5EAE3]">
+                <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#E2E5DC]">
                   <button
                     type="button"
                     onClick={() => setAcceptModalQuote(null)}
-                    className="px-4 py-2 rounded-lg border border-[#E5EAE3] text-xs font-semibold text-[#1F2937] hover:bg-[#F7F8F4]"
+                    className="px-4 py-2 rounded-lg border border-[#E2E5DC] text-xs font-semibold text-[#252820] hover:bg-[#F6F7F3]"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={approving}
-                    className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#174535] text-white text-xs font-semibold hover:bg-[#10382D] shadow-sm disabled:opacity-60"
+                    className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#5D7043] text-white text-xs font-semibold hover:bg-[#465633] shadow-sm disabled:opacity-60"
                   >
                     {approving ? (
                       <>
@@ -1136,7 +1083,6 @@ export function QuotationsListClient() {
                   </button>
                 </div>
               </form>
-            )}
           </div>
         </div>
       )}
@@ -1144,7 +1090,7 @@ export function QuotationsListClient() {
       {/* 6. Reject Quotation Modal */}
       {rejectModalQuote && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-[#E5EAE3] w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl border border-[#E2E5DC] w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             {/* Header */}
             <div className="px-6 py-4 bg-rose-50 border-b border-rose-100 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -1166,21 +1112,21 @@ export function QuotationsListClient() {
 
             {/* Form */}
             <form onSubmit={handleConfirmRejection} className="p-6 space-y-4">
-              <div className="bg-[#F7F8F4] border border-[#E5EAE3] rounded-xl p-3 space-y-1.5 text-xs">
+              <div className="bg-[#F6F7F3] border border-[#E2E5DC] rounded-xl p-3 space-y-1.5 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500">Quotation Number:</span>
-                  <span className="font-mono font-bold text-[#1F2937]">{rejectModalQuote.quotationNumber}</span>
+                  <span className="font-mono font-bold text-[#252820]">{rejectModalQuote.quotationNumber}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500">Customer:</span>
-                  <span className="font-semibold text-[#1F2937]">
+                  <span className="font-semibold text-[#252820]">
                     {rejectModalQuote.customer?.name || "Direct Customer"}
                   </span>
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#1F2937] mb-1">
+                <label className="block text-xs font-semibold text-[#252820] mb-1">
                   Rejection Reason <span className="text-rose-500">*</span>
                 </label>
                 <textarea
@@ -1189,7 +1135,7 @@ export function QuotationsListClient() {
                   value={rejectReason}
                   onChange={(e) => setRejectReason(e.target.value)}
                   placeholder="e.g. Client requested different profile colour or revised budget constraints..."
-                  className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-[#E5EAE3] bg-white text-[#1F2937] focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                  className="w-full px-3 py-2 text-xs sm:text-sm rounded-lg border border-[#E2E5DC] bg-white text-[#252820] focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
                 />
               </div>
 
@@ -1198,11 +1144,11 @@ export function QuotationsListClient() {
               </div>
 
               {/* Footer */}
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#E5EAE3]">
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#E2E5DC]">
                 <button
                   type="button"
                   onClick={() => setRejectModalQuote(null)}
-                  className="px-4 py-2 rounded-lg border border-[#E5EAE3] text-xs font-semibold text-[#1F2937] hover:bg-[#F7F8F4]"
+                  className="px-4 py-2 rounded-lg border border-[#E2E5DC] text-xs font-semibold text-[#252820] hover:bg-[#F6F7F3]"
                 >
                   Cancel
                 </button>
@@ -1238,7 +1184,7 @@ export function QuotationsListClient() {
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-2">
-                <h4 className="text-xs font-bold text-[#1F2937]">Quotation PDF Downloaded</h4>
+                <h4 className="text-xs font-bold text-[#252820]">Quotation PDF Downloaded</h4>
                 <button
                   onClick={() => setWhatsAppNotice(null)}
                   className="text-slate-400 hover:text-slate-600 text-sm leading-none"
@@ -1248,9 +1194,9 @@ export function QuotationsListClient() {
                 </button>
               </div>
               <p className="text-xs text-slate-600 mt-1">
-                WhatsApp opened for <strong className="text-[#1F2937]">{whatsAppNotice.customerName}</strong> (+{whatsAppNotice.phone}).
+                WhatsApp opened for <strong className="text-[#252820]">{whatsAppNotice.customerName}</strong> (+{whatsAppNotice.phone}).
               </p>
-              <div className="mt-2 text-xs font-semibold text-[#174535] bg-emerald-50 px-2.5 py-1.5 rounded-lg border border-emerald-200 flex items-center gap-1.5">
+              <div className="mt-2 text-xs font-semibold text-[#5D7043] bg-emerald-50 px-2.5 py-1.5 rounded-lg border border-emerald-200 flex items-center gap-1.5">
                 <span>📎</span> Please attach the downloaded quotation PDF and press <strong>Send</strong>.
               </div>
             </div>

@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "db:push": "prisma db push",
-    "db:seed": "tsx prisma/seed.ts"
+    "db:seed": "tsx prisma/seed.ts",
+    "db:seed:customers": "tsx prisma/seed-customers.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

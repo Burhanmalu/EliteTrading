@@ -100,9 +100,9 @@ export function ProductCatalogueModal({
 
   return (
     <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl border border-[#E5EAE3] w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white rounded-2xl shadow-2xl border border-[#E2E5DC] w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-[#E5EAE3] flex items-center justify-between bg-[#174535] text-white">
+        <div className="px-6 py-4 border-b border-[#E2E5DC] flex items-center justify-between bg-[#5D7043] text-white">
           <div className="flex items-center gap-2.5">
             <Layers className="w-5 h-5 text-emerald-300" />
             <div>
@@ -123,14 +123,14 @@ export function ProductCatalogueModal({
         </div>
 
         {/* Category Tabs & Search Filters */}
-        <div className="p-4 border-b border-[#E5EAE3] bg-[#F7F8F4] space-y-3">
+        <div className="p-4 border-b border-[#E2E5DC] bg-[#F6F7F3] space-y-3">
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => setSelectedCat("ALL")}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${selectedCat === "ALL"
-                  ? "bg-[#174535] text-white shadow-xs"
-                  : "bg-white border border-[#E5EAE3] text-[#1F2937] hover:bg-slate-100"
+                  ? "bg-[#5D7043] text-white shadow-xs"
+                  : "bg-white border border-[#E2E5DC] text-[#252820] hover:bg-slate-100"
                 }`}
             >
               All Categories ({products.length})
@@ -143,8 +143,8 @@ export function ProductCatalogueModal({
                   type="button"
                   onClick={() => setSelectedCat(cat.id)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${selectedCat === cat.id
-                      ? "bg-[#174535] text-white shadow-xs"
-                      : "bg-white border border-[#E5EAE3] text-[#1F2937] hover:bg-slate-100"
+                      ? "bg-[#5D7043] text-white shadow-xs"
+                      : "bg-white border border-[#E2E5DC] text-[#252820] hover:bg-slate-100"
                     }`}
                 >
                   {cat.name} ({count})
@@ -161,13 +161,13 @@ export function ProductCatalogueModal({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search design name, code, brand or type..."
-                className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-[#E5EAE3] rounded-lg text-[#1F2937] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#174535]/15 focus:border-[#174535]"
+                className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-[#E2E5DC] rounded-lg text-[#252820] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#5D7043]/15 focus:border-[#5D7043]"
               />
             </div>
             <select
               value={selectedBrand}
               onChange={(e) => setSelectedBrand(e.target.value)}
-              className="px-3 py-2 text-xs sm:text-sm bg-white border border-[#E5EAE3] rounded-lg text-[#1F2937] focus:outline-none focus:ring-2 focus:ring-[#174535]/15 focus:border-[#174535] font-medium"
+              className="px-3 py-2 text-xs sm:text-sm bg-white border border-[#E2E5DC] rounded-lg text-[#252820] focus:outline-none focus:ring-2 focus:ring-[#5D7043]/15 focus:border-[#5D7043] font-medium"
             >
               <option value="ALL">All Brands &amp; Systems</option>
               {brands.map((b) => (
@@ -182,7 +182,7 @@ export function ProductCatalogueModal({
         {/* Product Grid */}
         <div className="flex-1 overflow-y-auto p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 bg-slate-50/40">
           {filtered.length === 0 ? (
-            <div className="col-span-full py-16 text-center text-[#718075]">
+            <div className="col-span-full py-16 text-center text-[#73786D]">
               No products match your filter criteria. Try selecting &quot;All Categories&quot; or clearing your search.
             </div>
           ) : (
@@ -194,11 +194,11 @@ export function ProductCatalogueModal({
               return (
                 <div
                   key={prod.id}
-                  className="bg-white border border-[#E5EAE3] rounded-xl p-3.5 hover:border-[#174535] hover:shadow-md transition-all group flex flex-col justify-between"
+                  className="bg-white border border-[#E2E5DC] rounded-xl p-3.5 hover:border-[#5D7043] hover:shadow-md transition-all group flex flex-col justify-between"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-[#174535]">
+                      <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-[#5D7043]">
                         {prod.code}
                       </span>
                       {prod.brand && (
@@ -208,7 +208,7 @@ export function ProductCatalogueModal({
                       )}
                     </div>
 
-                    <div className="bg-[#F7F8F4] rounded-lg border border-[#E5EAE3] p-2 mb-3 flex items-center justify-center">
+                    <div className="bg-[#F6F7F3] rounded-lg border border-[#E2E5DC] p-2 mb-3 flex items-center justify-center">
                       <TechnicalDrawingSvg
                         widthMm={prod.defaultWidthMm}
                         heightMm={prod.defaultHeightMm}
@@ -219,10 +219,10 @@ export function ProductCatalogueModal({
                       />
                     </div>
 
-                    <div className="font-bold text-sm text-[#1F2937] group-hover:text-[#174535] transition-colors">
+                    <div className="font-bold text-sm text-[#252820] group-hover:text-[#5D7043] transition-colors">
                       {prod.name}
                     </div>
-                    <div className="text-[11px] text-[#718075] mt-0.5">
+                    <div className="text-[11px] text-[#73786D] mt-0.5">
                       {prod.category?.name}
                     </div>
                     {prod.description && (
@@ -232,7 +232,7 @@ export function ProductCatalogueModal({
                     )}
                   </div>
 
-                  <div className="mt-4 pt-3 border-t border-[#E5EAE3] flex items-center justify-between">
+                  <div className="mt-4 pt-3 border-t border-[#E2E5DC] flex items-center justify-between">
                     <div>
                       <div className="text-[10px] text-slate-400">Default Size</div>
                       <div className="text-xs font-mono font-semibold text-slate-700">
@@ -240,7 +240,7 @@ export function ProductCatalogueModal({
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-xs text-[#174535]">
+                      <span className="font-bold text-xs text-[#5D7043]">
                         {formatINR(prod.defaultRatePerSqFt)}/sq.ft
                       </span>
                       <button
@@ -249,7 +249,7 @@ export function ProductCatalogueModal({
                           onSelect(prod);
                           onClose();
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-[#174535] text-white text-xs font-semibold hover:bg-[#10382D] transition-colors shadow-xs inline-flex items-center gap-1"
+                        className="px-3 py-1.5 rounded-lg bg-[#5D7043] text-white text-xs font-semibold hover:bg-[#465633] transition-colors shadow-xs inline-flex items-center gap-1"
                       >
                         <Check className="w-3.5 h-3.5" /> Select
                       </button>

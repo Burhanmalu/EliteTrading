@@ -119,14 +119,15 @@ model ProductCategory {
 }
 
 model Brand {
-  id          String    @id @default(cuid())
-  name        String    @unique
-  slug        String    @unique
+  id          String               @id @default(cuid())
+  name        String               @unique
+  slug        String               @unique
   description String?
-  isActive    Boolean   @default(true)
+  isActive    Boolean              @default(true)
   products    Product[]
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  components  QuotationComponent[]
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
 }
 
 model Product {
@@ -227,8 +228,13 @@ model Quotation {
   quotationNumber      String               @unique // e.g., ET-2026-0001 or ET-2026-0001-R1
   baseQuotationNumber  String // e.g., ET-2026-0001 (groups revisions)
   revisionNumber       Int                  @default(1)
-  customerId           String
-  customer             Customer             @relation(fields: [customerId], references: [id])
+  companyBrand         String               @default("ELITE_TRADING") // ELITE_TRADING | NATIONAL
+  customerId           String?
+  customer             Customer?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName         String               @default("")
+  customerPhone        String?
+  customerEmail        String?
+  customerAddress      String?
   projectId            String?
   project              Project?             @relation("ProjectQuotations", fields: [projectId], references: [id])
   createdById          String?
@@ -264,6 +270,9 @@ model Quotation {
   taxableAmount        Float                @default(0)
   gstAmount            Float                @default(0)
   grandTotal           Float                @default(0)
+  totalPurchaseCost    Float                @default(0)
+  totalGrossProfit     Float                @default(0)
+  overallProfitMargin  Float                @default(0)
   snapshotCustomerJson String               @default("{}") // Frozen customer & project snapshot
   termsText            String?
   components           QuotationComponent[]
@@ -288,6 +297,8 @@ model QuotationComponent {
   productId            String?
   product              Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
   categoryName         String    @default("")
+  brandId              String?
+  brand                Brand?    @relation(fields: [brandId], references: [id], onDelete: SetNull)
   brandName            String?
   widthMm              Float
   heightMm             Float
@@ -296,6 +307,7 @@ model QuotationComponent {
   ratePerSqFt          Float
   unitPrice            Float
   totalValue           Float
+  purchasePrice        Float     @default(0)
   isPriceOverridden    Boolean   @default(false)
   overrideReason       String?
   drawingType          String    @default("SLIDING_3_TRACK")
@@ -338,6 +350,7 @@ model QuotationTerm {
 
 model CompanySetting {
   id                    String   @id @default("default")
+  companyKey            String   @unique @default("ELITE_TRADING") // ELITE_TRADING | NATIONAL
   companyName           String   @default("EliteTrading")
   tagline               String   @default("Architectural Doors, Windows & Glass Systems")
   website               String   @default("https://elitetradingfd.com")
@@ -350,9 +363,20 @@ model CompanySetting {
   defaultGstPercent     Float    @default(18)
   quotationPrefix       String   @default("ET")
   quotationNumberFormat String   @default("{PREFIX}-{YEAR}-{SEQ}")
+  defaultTermsText      String?
   bankName              String?
   bankAccountNumber     String?
   bankIfsc              String?
+  branchName            String?
+  // Independent PDF Configuration
+  pdfHeaderLogoUrl      String?
+  pdfCompanyName        String?
+  pdfCompanyAddress     String?
+  pdfFooterText         String?
+  authorizedSignatory   String?
+  signatureImageUrl     String?
+  stampImageUrl         String?
+  pdfPrimaryColor       String   @default("#5D7043")
   updatedAt             DateTime @updatedAt
 }
 
