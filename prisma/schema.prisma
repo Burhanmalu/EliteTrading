@@ -106,16 +106,16 @@ model InstallationSchedule {
 }
 
 model ProductCategory {
-  id              String    @id @default(cuid())
-  name            String    @unique
-  slug            String    @unique
-  description     String?
-  showUpvcFields  Boolean   @default(false)
-  sortOrder       Int       @default(0)
-  isActive        Boolean   @default(true)
-  products        Product[]
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  id             String    @id @default(cuid())
+  name           String    @unique
+  slug           String    @unique
+  description    String?
+  showUpvcFields Boolean   @default(false)
+  sortOrder      Int       @default(0)
+  isActive       Boolean   @default(true)
+  products       Product[]
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 }
 
 model Brand {
@@ -176,42 +176,42 @@ model ProductImage {
 }
 
 model ProductSpecification {
-  id                String   @id @default(cuid())
-  productId         String
-  product           Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  profileSystem     String?
-  glassType         String?
-  profileColour     String?
-  meshType          String?
-  track             String?
-  trackRi           String?
-  slidingSash       String?
-  slidingSashRi     String?
-  flymeshSash       String?
-  mullionRi         String?
-  locking           String?
-  handleColour      String?
-  handleType        String?
-  lockableEspag     String?
-  rollerType        String?
-  additionalAccess  String?
-  customFieldsJson  String   @default("{}")
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  id               String   @id @default(cuid())
+  productId        String
+  product          Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  profileSystem    String?
+  glassType        String?
+  profileColour    String?
+  meshType         String?
+  track            String?
+  trackRi          String?
+  slidingSash      String?
+  slidingSashRi    String?
+  flymeshSash      String?
+  mullionRi        String?
+  locking          String?
+  handleColour     String?
+  handleType       String?
+  lockableEspag    String?
+  rollerType       String?
+  additionalAccess String?
+  customFieldsJson String   @default("{}")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   @@unique([productId])
 }
 
 model PricingConfiguration {
-  id           String   @id @default(cuid())
-  productId    String
-  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  name         String   @default("Standard Rate")
-  ratePerSqFt  Float
-  minSqFt      Float?
-  isDefault    Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id          String   @id @default(cuid())
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name        String   @default("Standard Rate")
+  ratePerSqFt Float
+  minSqFt     Float?
+  isDefault   Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
 
 model MasterOption {
@@ -293,53 +293,53 @@ model Quotation {
 }
 
 model QuotationComponent {
-  id                   String    @id @default(cuid())
-  quotationId          String
-  quotation            Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
-  sortOrder            Int       @default(0)
-  code                 String // e.g., W1, W2, D1
-  name                 String
-  location             String    @default("")
-  productId            String?
-  product              Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
-  categoryName         String    @default("")
-  brandId              String?
-  brand                Brand?    @relation(fields: [brandId], references: [id], onDelete: SetNull)
-  brandName            String?
-  widthMm              Float
-  heightMm             Float
-  quantity             Int       @default(1)
-  sqFtPerUnit          Float
-  ratePerSqFt          Float
-  unitPrice            Float
-  totalValue           Float
-  purchasePrice        Float     @default(0)
-  isPriceOverridden    Boolean   @default(false)
-  overrideReason       String?
-  drawingType          String    @default("SLIDING_3_TRACK")
-  drawingConfigJson    String    @default("{}") // Custom panel widths, divisions, viewDirection, slidingArrows
-  customImageUrl       String?
-  showUpvcFields       Boolean   @default(false)
-  profileSystem        String?
-  glassType            String?
-  profileColour        String?
-  meshType             String?
-  track                String?
-  trackRi              String?
-  slidingSash          String?
-  slidingSashRi        String?
-  flymeshSash          String?
-  mullionRi            String?
-  locking              String?
-  handleColour         String?
-  handleType           String?
-  lockableEspag        String?
-  rollerType           String?
-  additionalAccess     String?
-  remarks              String?
-  snapshotProductJson  String    @default("{}") // Frozen product snapshot
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  id                  String    @id @default(cuid())
+  quotationId         String
+  quotation           Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  sortOrder           Int       @default(0)
+  code                String // e.g., W1, W2, D1
+  name                String
+  location            String    @default("")
+  productId           String?
+  product             Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
+  categoryName        String    @default("")
+  brandId             String?
+  brand               Brand?    @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  brandName           String?
+  widthMm             Float
+  heightMm            Float
+  quantity            Int       @default(1)
+  sqFtPerUnit         Float
+  ratePerSqFt         Float
+  unitPrice           Float
+  totalValue          Float
+  purchasePrice       Float     @default(0)
+  isPriceOverridden   Boolean   @default(false)
+  overrideReason      String?
+  drawingType         String    @default("SLIDING_3_TRACK")
+  drawingConfigJson   String    @default("{}") // Custom panel widths, divisions, viewDirection, slidingArrows
+  customImageUrl      String?
+  showUpvcFields      Boolean   @default(false)
+  profileSystem       String?
+  glassType           String?
+  profileColour       String?
+  meshType            String?
+  track               String?
+  trackRi             String?
+  slidingSash         String?
+  slidingSashRi       String?
+  flymeshSash         String?
+  mullionRi           String?
+  locking             String?
+  handleColour        String?
+  handleType          String?
+  lockableEspag       String?
+  rollerType          String?
+  additionalAccess    String?
+  remarks             String?
+  snapshotProductJson String    @default("{}") // Frozen product snapshot
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   @@index([quotationId])
 }
@@ -399,4 +399,3 @@ model ActivityLog {
   @@index([createdAt])
   @@index([entityType])
 }
-
