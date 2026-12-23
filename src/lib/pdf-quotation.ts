@@ -2,11 +2,16 @@ import PDFDocument from "pdfkit";
 import fs from "fs";
 import path from "path";
 import {
+  DrawingPanelConfig,
   computeVentilationFanMetrics,
   getProductFrameDepthMm,
+  inferPanelMaterial,
+  isFreeformLayout,
   parseDrawingConfig,
+  resolveProfileColors,
 } from "./drawing-types";
 import { formatDate, formatNumber } from "./format";
+import { resolveQuotationTheme } from "./quotation-theme";
 
 function pdfMoney(val: number | string | null | undefined): string {
   const num = Number(val ?? 0);
@@ -22,6 +27,7 @@ export interface PdfQuotationData {
   validUntil?: Date | string | null;
   referenceNumber?: string | null;
   salesperson?: string | null;
+  profileColour?: string | null;
   companyBrand?: string | null;
   customerName?: string | null;
   customerPhone?: string | null;
@@ -151,11 +157,11 @@ export async function generateQuotationPdfBuffer(
     const MARGIN = 32;
     const CONTENT_W = PAGE_W - MARGIN * 2; // 531.28
 
-    const isNational =
-      quotation.companyBrand === "NATIONAL" || company.companyKey === "NATIONAL";
+    const theme = resolveQuotationTheme(quotation.companyBrand, company);
+    const isNational = theme.isNational;
 
-    const NAVY = isNational ? company.pdfPrimaryColor || "#1E3A5F" : "#465633";
-    const ACCENT = isNational ? "#B45309" : company.pdfPrimaryColor || "#5D7043";
+    const NAVY = isNational ? theme.primary : "#465633";
+    const ACCENT = theme.accent;
     const BAND_BG = isNational ? "#EFF6FF" : "#E9EDE3";
     const SLATE_DARK = isNational ? "#0F172A" : "#252820";
     const SLATE_MID = isNational ? "#475569" : "#73786D";
@@ -169,8 +175,11 @@ export async function generateQuotationPdfBuffer(
 
     const custName = quotation.customerName || quotation.customer?.name || "Direct Customer";
     const custPhone = quotation.customerPhone || quotation.customer?.mobile || "";
-    const custEmail = quotation.customerEmail || quotation.customer?.email || "";
     const custAddress = quotation.customerAddress || quotation.customer?.billingAddress || "";
+    const quotationProfileColour =
+      quotation.profileColour ||
+      quotation.components.find((c) => c.profileColour)?.profileColour ||
+      null;
 
     const drawAssetImage = (imgUrl: string | null | undefined, x: number, y: number, w: number, h: number): boolean => {
       if (!imgUrl || imgUrl.endsWith(".svg")) return false;
@@ -251,19 +260,29 @@ export async function generateQuotationPdfBuffer(
         doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(7.5).text("BILL TO / CUSTOMER", MARGIN + 8, infoY + 6);
         doc.fillColor(SLATE_DARK).font("Helvetica-Bold").fontSize(9).text(custName, MARGIN + 8, infoY + 17, { width: cardW - 16, ellipsis: true });
         doc.fillColor(SLATE_MID).font("Helvetica").fontSize(7.5);
-        const custContactLine = [custPhone ? `Mob: ${custPhone}` : "", custEmail].filter(Boolean).join("  |  ") || "Direct Customer";
-        doc.text(custContactLine, MARGIN + 8, infoY + 29, { width: cardW - 16, ellipsis: true });
+        doc.text(custPhone ? `Mob: ${custPhone}` : "Direct Customer", MARGIN + 8, infoY + 29, { width: cardW - 16, ellipsis: true });
         doc.text(custAddress || "-", MARGIN + 8, infoY + 40, { width: cardW - 16, ellipsis: true });
 
         const rightCardX = MARGIN + cardW + 18;
-        doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(7.5).text("PROJECT & SITE DETAILS", rightCardX, infoY + 6);
-        doc.fillColor(SLATE_DARK).font("Helvetica-Bold").fontSize(9).text(quotation.siteName || "Architectural Fenestration", rightCardX, infoY + 17, { width: cardW - 16, ellipsis: true });
+        doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(7.5).text("SITE CONTACT & QUOTATION", rightCardX, infoY + 6);
+        doc.fillColor(SLATE_DARK).font("Helvetica-Bold").fontSize(9).text(
+          quotation.siteContactPerson
+            ? `${quotation.siteContactPerson}${quotation.siteContactNumber ? ` (${quotation.siteContactNumber})` : ""}`
+            : (quotation.salesperson || "-"),
+          rightCardX,
+          infoY + 17,
+          { width: cardW - 16, ellipsis: true }
+        );
         doc.fillColor(SLATE_MID).font("Helvetica").fontSize(7.5);
-        doc.text(`Site: ${quotation.siteLocation || "-"}`, rightCardX, infoY + 29, { width: cardW - 16, ellipsis: true });
-        const siteContactLine = quotation.siteContactPerson
-          ? `Contact: ${quotation.siteContactPerson}${quotation.siteContactNumber ? ` (${quotation.siteContactNumber})` : ""}`
-          : `Salesperson: ${quotation.salesperson || "-"}`;
-        doc.text(siteContactLine, rightCardX, infoY + 40, { width: cardW - 16, ellipsis: true });
+        doc.text(
+          quotationProfileColour
+            ? `Salesperson: ${quotation.salesperson || "-"}  |  Colour: ${quotationProfileColour}`
+            : `Salesperson: ${quotation.salesperson || "-"}`,
+          rightCardX,
+          infoY + 29,
+          { width: cardW - 16, ellipsis: true }
+        );
+        doc.text(quotation.remarks ? `Remarks: ${quotation.remarks}` : `Ref: ${quotation.referenceNumber || "-"}`, rightCardX, infoY + 40, { width: cardW - 16, ellipsis: true });
 
         return infoY + 64;
       }
@@ -352,7 +371,7 @@ export async function generateQuotationPdfBuffer(
         .font("Helvetica")
         .fontSize(7.5)
         .text(
-          [custPhone ? `Mob: ${custPhone}` : "", custEmail].filter(Boolean).join("  |  ") || "Direct Customer",
+          custPhone ? `Mob: ${custPhone}` : "Direct Customer",
           MARGIN + 8,
           infoY + 29,
           { width: 250, ellipsis: true }
@@ -369,40 +388,40 @@ export async function generateQuotationPdfBuffer(
         .fillColor(NAVY)
         .font("Helvetica-Bold")
         .fontSize(7.5)
-        .text("PROJECT & SITE DETAILS", MARGIN + 274, infoY + 6);
+        .text("SITE CONTACT & QUOTATION", MARGIN + 274, infoY + 6);
       doc
         .fillColor(SLATE_DARK)
         .font("Helvetica-Bold")
         .fontSize(9)
-        .text(quotation.siteName || "Architectural Glass & Door System", MARGIN + 274, infoY + 17, { width: 248, ellipsis: true });
+        .text(
+          quotation.siteContactPerson
+            ? `${quotation.siteContactPerson}${quotation.siteContactNumber ? ` (${quotation.siteContactNumber})` : ""}`
+            : (quotation.salesperson || "-"),
+          MARGIN + 274,
+          infoY + 17,
+          { width: 248, ellipsis: true }
+        );
       doc
         .fillColor(SLATE_MID)
         .font("Helvetica")
         .fontSize(7.5)
-        .text(`Site: ${quotation.siteLocation || "-"}`, MARGIN + 274, infoY + 28, {
+        .text(
+          [
+            `Salesperson: ${quotation.salesperson || "-"}`,
+            `Ref: ${quotation.referenceNumber || "-"}`,
+            quotationProfileColour ? `Colour: ${quotationProfileColour}` : null,
+          ]
+            .filter(Boolean)
+            .join("  |  "),
+          MARGIN + 274,
+          infoY + 29,
+          { width: 248, ellipsis: true }
+        );
+      if (quotation.remarks) {
+        doc.text(`Remarks: ${quotation.remarks}`, MARGIN + 274, infoY + 40, {
           width: 248,
           ellipsis: true,
         });
-
-      const siteContactDetail = quotation.siteContactPerson
-        ? `Site Contact: ${quotation.siteContactPerson}${quotation.siteContactNumber ? ` (${quotation.siteContactNumber})` : ""}`
-        : "";
-
-      if (siteContactDetail) {
-        doc.text(siteContactDetail, MARGIN + 274, infoY + 38, { width: 248, ellipsis: true });
-        doc.text(
-          `Salesperson: ${quotation.salesperson || "-"}  |  Ref: ${quotation.referenceNumber || "-"}`,
-          MARGIN + 274,
-          infoY + 48,
-          { width: 248 }
-        );
-      } else {
-        doc.text(
-          `Salesperson: ${quotation.salesperson || "-"}  |  Ref: ${quotation.referenceNumber || "-"}`,
-          MARGIN + 274,
-          infoY + 39,
-          { width: 248 }
-        );
       }
 
       return infoY + 62;
@@ -415,14 +434,17 @@ export async function generateQuotationPdfBuffer(
       boxW: number,
       boxH: number
     ) => {
-      // If custom raster image exists, embed it proportionally
-      if (comp.customImageUrl && !comp.customImageUrl.endsWith(".svg")) {
-        const localPath = path.join(
-          process.cwd(),
-          "public",
-          comp.customImageUrl.replace(/^\//, "")
-        );
-        if (fs.existsSync(localPath)) {
+      // If custom CAD file or raster image exists, embed or render CAD reference
+      if (comp.customImageUrl) {
+        const cleanUrl = comp.customImageUrl.split("?")[0];
+        const isCadUpload = cleanUrl.startsWith("/api/cad-files/");
+        const localPath = isCadUpload
+          ? path.join(process.cwd(), "storage", "cad-uploads", path.basename(cleanUrl))
+          : path.join(process.cwd(), "public", cleanUrl.replace(/^\//, ""));
+        const lowerUrl = cleanUrl.toLowerCase();
+        const isRaster = lowerUrl.endsWith(".png") || lowerUrl.endsWith(".jpg") || lowerUrl.endsWith(".jpeg");
+
+        if (isRaster && fs.existsSync(localPath)) {
           try {
             doc.image(localPath, boxX + 20, boxY + 18, {
               fit: [boxW - 30, boxH - 40],
@@ -439,12 +461,439 @@ export async function generateQuotationPdfBuffer(
               });
             return;
           } catch {
-            // fallback to vector drawing
+            // fallback below
           }
+        }
+
+        if (isCadUpload) {
+          const ext = path.extname(cleanUrl).replace(".", "").toUpperCase() || "CAD";
+          doc
+            .save()
+            .roundedRect(boxX + 16, boxY + 18, boxW - 32, boxH - 40, 4)
+            .lineWidth(0.8)
+            .strokeColor("#CBD5E1")
+            .fillAndStroke("#F8FAFC", "#CBD5E1")
+            .restore();
+          doc
+            .fillColor("#5D7043")
+            .font("Helvetica-Bold")
+            .fontSize(9)
+            .text(`CUSTOM ${ext} CAD DRAWING`, boxX + 20, boxY + boxH / 2 - 14, {
+              width: boxW - 40,
+              align: "center",
+            });
+          doc
+            .fillColor(SLATE_DARK)
+            .font("Helvetica")
+            .fontSize(7.5)
+            .text(path.basename(cleanUrl), boxX + 20, boxY + boxH / 2 + 2, {
+              width: boxW - 40,
+              align: "center",
+            });
+          doc
+            .fillColor(SLATE_DARK)
+            .font("Helvetica-Bold")
+            .fontSize(7.5)
+            .text(`${comp.widthMm} mm (W) x ${comp.heightMm} mm (H)`, boxX, boxY + boxH - 14, {
+              width: boxW,
+              align: "center",
+            });
+          return;
         }
       }
 
       const cfg = parseDrawingConfig(comp.drawingConfigJson, comp.drawingType, comp.widthMm);
+      const effectiveProfileColour = quotationProfileColour || comp.profileColour || null;
+      const { frameFill, frameStroke, sashFill } = resolveProfileColors(effectiveProfileColour, cfg.frameStyle);
+
+      const drawPanelPatternPdf = (
+        panel: DrawingPanelConfig,
+        gx: number,
+        gy: number,
+        gw: number,
+        gh: number,
+        totalPanels: number,
+        panelIdx: number
+      ) => {
+        if (!panel.pattern) return false;
+        const cx = gx + gw / 2;
+        const cy = gy + gh / 2;
+        doc.save();
+
+        if (panel.pattern === "STEPPED_DIAGONAL_L" || panel.pattern === "STEPPED_DIAGONAL_R") {
+          doc.strokeColor("#1e293b").lineWidth(0.95);
+          for (let ci = 1; ci <= 3; ci++) {
+            const vx = gx + (ci * gw) / 4;
+            doc.moveTo(vx, gy).lineTo(vx, gy + gh).stroke();
+          }
+          for (let colIdx = 0; colIdx < 4; colIdx++) {
+            const cx1 = gx + (colIdx * gw) / 4;
+            const cx2 = gx + ((colIdx + 1) * gw) / 4;
+            const isLeftPattern = panel.pattern === "STEPPED_DIAGONAL_L";
+            const slopeDown = isLeftPattern ? colIdx % 2 === 0 : colIdx % 2 === 1;
+            const steps = 5;
+            const stepH = gh / (steps + 0.5);
+            const staggerOffset = (colIdx % 2) * (stepH * 0.45);
+            for (let sIdx = 0; sIdx < steps; sIdx++) {
+              const yTop = gy + staggerOffset + sIdx * stepH + 1.5;
+              const yBot = yTop + stepH * 0.48;
+              if (yBot > gy + gh - 1.5) continue;
+              if (slopeDown) {
+                doc.moveTo(cx1, yTop).lineTo(cx2, yBot).stroke();
+              } else {
+                doc.moveTo(cx1, yBot).lineTo(cx2, yTop).stroke();
+              }
+            }
+          }
+          if (totalPanels === 4 && panelIdx === 1) {
+            doc.rect(gx + gw - 4.5, cy - 6, 3, 12).fillAndStroke("#cbd5e1", "#0f172a");
+          }
+          if (totalPanels === 4 && panelIdx === 2) {
+            doc.rect(gx + 1.5, cy - 7, 3.2, 14).fill("#0f172a");
+            doc.circle(gx + 3.1, cy + 3, 1).fill("#f59e0b");
+          }
+          doc.restore();
+          return true;
+        }
+
+        if (panel.pattern === "CNC_HOURGLASS") {
+          doc.strokeColor("#334155").lineWidth(0.6).fillColor("#94a3b8").fillOpacity(0.35);
+          for (let colIdx = 0; colIdx < 3; colIdx++) {
+            const colW = gw / 3;
+            const cxCol = gx + colIdx * colW + colW / 2;
+            const rowsCount = 10;
+            const rowH = gh / rowsCount;
+            for (let rIdx = 0; rIdx < rowsCount; rIdx++) {
+              const ry = gy + rIdx * rowH + rowH * 0.15;
+              const rh = rowH * 0.7;
+              const rx = colW * 0.34;
+              const waist = colW * 0.14;
+              doc
+                .moveTo(cxCol - rx, ry)
+                .lineTo(cxCol + rx, ry)
+                .lineTo(cxCol + waist, ry + rh / 2)
+                .lineTo(cxCol + rx, ry + rh)
+                .lineTo(cxCol - rx, ry + rh)
+                .lineTo(cxCol - waist, ry + rh / 2)
+                .closePath()
+                .fillAndStroke("#94a3b8", "#334155");
+            }
+          }
+          doc.restore();
+          return true;
+        }
+
+        if (panel.pattern === "CHEVRON_WOOD") {
+          doc.strokeColor("#1e293b").lineWidth(0.95);
+          doc.moveTo(cx, gy).lineTo(cx, gy + gh).stroke();
+          for (let rIdx = 0; rIdx < 10; rIdx++) {
+            const rowH = gh / 10;
+            const yTop = gy + rIdx * rowH + 1.2;
+            const yMid = gy + rIdx * rowH + rowH / 2;
+            const yBot = gy + (rIdx + 1) * rowH - 1.2;
+            doc.moveTo(gx + 1.5, yTop).lineTo(cx - 1.2, yMid).lineTo(gx + 1.5, yBot).stroke();
+            doc.moveTo(gx + gw - 1.5, yTop).lineTo(cx + 1.2, yMid).lineTo(gx + gw - 1.5, yBot).stroke();
+          }
+          doc.restore();
+          return true;
+        }
+
+        if (panel.pattern === "MESH_TOP_METAL_BOTTOM") {
+          doc.rect(gx, gy, gw, gh * 0.42).fillAndStroke("#f8fafc", "#334155");
+          doc.strokeColor("#94a3b8").lineWidth(0.3);
+          for (let mx = gx; mx < gx + gw; mx += 4) {
+            doc.moveTo(mx, gy).lineTo(mx, gy + gh * 0.42).stroke();
+          }
+          for (let my = gy; my < gy + gh * 0.42; my += 4) {
+            doc.moveTo(gx, my).lineTo(gx + gw, my).stroke();
+          }
+          doc.strokeColor("#2b2e33").lineWidth(1.1);
+          for (let rIdx = 0; rIdx < 6; rIdx++) {
+            const ly = gy + ((rIdx + 1) * (gh * 0.42)) / 7;
+            doc.moveTo(gx, ly).lineTo(gx + gw, ly).stroke();
+          }
+          doc.rect(gx, gy + gh * 0.42, gw, gh * 0.08).fillAndStroke("#334155", "#0f172a");
+          doc.rect(gx, gy + gh * 0.50, gw, gh * 0.50).fillAndStroke("#475569", "#1e293b");
+          doc.strokeColor("#1e293b").lineWidth(0.8);
+          for (let rIdx = 0; rIdx < 7; rIdx++) {
+            const ly = gy + gh * 0.50 + ((rIdx + 1) * (gh * 0.50)) / 8;
+            doc.moveTo(gx + 1.5, ly).lineTo(gx + gw - 1.5, ly).stroke();
+          }
+          doc.restore();
+          return true;
+        }
+
+        if (
+          panel.pattern === "GEO_PARQUET_1" ||
+          panel.pattern === "GEO_PARQUET_2" ||
+          panel.pattern === "GEO_PARQUET_3"
+        ) {
+          const blocks: Record<string, Array<[string, string]>> = {
+            GEO_PARQUET_1: [
+              ["H", "V"],
+              ["V", "D2"],
+              ["H", "V"],
+              ["D1", "D2"],
+              ["H", "V"],
+              ["V", "D1"],
+            ],
+            GEO_PARQUET_2: [
+              ["D1", "V"],
+              ["H", "V"],
+              ["V", "D2"],
+              ["H", "V"],
+              ["D1", "V"],
+              ["H", "D1"],
+            ],
+            GEO_PARQUET_3: [
+              ["H", "V"],
+              ["D2", "D1"],
+              ["V", "H"],
+              ["D1", "V"],
+              ["H", "V"],
+              ["V", "D2"],
+            ],
+          };
+          const grid = blocks[panel.pattern] || blocks.GEO_PARQUET_1;
+          const bw = gw / 2;
+          const bh = gh / 6;
+          doc.strokeColor("#1e293b").lineWidth(0.75);
+          doc.moveTo(gx + bw, gy).lineTo(gx + bw, gy + gh).stroke();
+          grid.forEach((rowPair, rIdx) => {
+            const by = gy + rIdx * bh;
+            if (rIdx > 0) doc.moveTo(gx, by).lineTo(gx + gw, by).stroke();
+            rowPair.forEach((kind, cIdx) => {
+              const bx = gx + cIdx * bw;
+              if (kind === "H") {
+                for (let k = 1; k <= 3; k++) {
+                  doc.moveTo(bx, by + (k * bh) / 4).lineTo(bx + bw, by + (k * bh) / 4).stroke();
+                }
+              } else if (kind === "V") {
+                for (let k = 1; k <= 2; k++) {
+                  doc.moveTo(bx + (k * bw) / 3, by).lineTo(bx + (k * bw) / 3, by + bh).stroke();
+                }
+              } else if (kind === "D1") {
+                doc.moveTo(bx, by + bh * 0.5).lineTo(bx + bw * 0.5, by).stroke();
+                doc.moveTo(bx, by + bh).lineTo(bx + bw, by).stroke();
+                doc.moveTo(bx + bw * 0.5, by + bh).lineTo(bx + bw, by + bh * 0.5).stroke();
+              } else {
+                doc.moveTo(bx + bw * 0.5, by).lineTo(bx + bw, by + bh * 0.5).stroke();
+                doc.moveTo(bx, by).lineTo(bx + bw, by + bh).stroke();
+                doc.moveTo(bx, by + bh * 0.5).lineTo(bx + bw * 0.5, by + bh).stroke();
+              }
+            });
+          });
+          if (totalPanels === 3 && panelIdx === 1) {
+            doc.rect(gx + 1.5, cy - 8, 3.2, 16).fill("#0f172a");
+            doc.rect(gx + 2, cy - 2.5, 9, 2).fillAndStroke("#cbd5e1", "#0f172a");
+          }
+          doc.restore();
+          return true;
+        }
+
+        if (
+          panel.pattern === "CHEVRON_4P_OUTER_L" ||
+          panel.pattern === "CHEVRON_4P_INNER_L" ||
+          panel.pattern === "CHEVRON_4P_INNER_R" ||
+          panel.pattern === "CHEVRON_4P_OUTER_R"
+        ) {
+          doc.strokeColor("#1e293b").lineWidth(0.85);
+          for (let ci = 1; ci <= 2; ci++) {
+            doc.moveTo(gx + (ci * gw) / 3, gy).lineTo(gx + (ci * gw) / 3, gy + gh).stroke();
+          }
+          for (let rIdx = 0; rIdx < 11; rIdx++) {
+            const rowH = gh / 11;
+            const yA = gy + rIdx * rowH + 1.5;
+            const yB = yA + rowH * 0.85;
+            if (yB > gy + gh - 1.5) continue;
+            const x1 = gx;
+            const x2 = gx + gw / 3;
+            const x3 = gx + (2 * gw) / 3;
+            const x4 = gx + gw;
+            if (panel.pattern === "CHEVRON_4P_OUTER_L") {
+              doc.moveTo(x1, yB).lineTo(x3, yA).stroke();
+              doc.moveTo(x3, yA).lineTo(x4, yB).stroke();
+            } else if (panel.pattern === "CHEVRON_4P_OUTER_R") {
+              doc.moveTo(x1, yB).lineTo(x2, yA).stroke();
+              doc.moveTo(x2, yA).lineTo(x4, yB).stroke();
+            } else if (panel.pattern === "CHEVRON_4P_INNER_L") {
+              doc.moveTo(x1, yA).lineTo(x3, yB).stroke();
+              doc.moveTo(x3, yB).lineTo(x4, yA).stroke();
+            } else {
+              doc.moveTo(x1, yB).lineTo(x2, yA).stroke();
+              doc.moveTo(x2, yB).lineTo(x4, yA).stroke();
+            }
+          }
+          doc.restore();
+          return true;
+        }
+
+        doc.restore();
+        return false;
+      };
+
+      if (isFreeformLayout(cfg)) {
+        const safeW = Math.max(100, Number(comp.widthMm) || 1800);
+        const safeH = Math.max(100, Number(comp.heightMm) || 1500);
+        const hasTopView =
+          comp.drawingType.includes("TRACK") ||
+          comp.drawingType.includes("SLIDING") ||
+          comp.drawingType.includes("OPENABLE") ||
+          comp.drawingType.includes("FIXED") ||
+          Boolean(comp.track);
+        const padL = 32;
+        const padR = 12;
+        const padT = 18;
+        const padB = 14;
+        const topViewBoxH = hasTopView ? Math.min(64, Math.max(48, boxH * 0.25)) : 0;
+        const availW = boxW - padL - padR;
+        const availH = boxH - padT - padB - (hasTopView ? topViewBoxH + 16 : 0);
+        const aspect = Math.max(0.32, Math.min(3.2, safeW / safeH));
+        let drawW = availW;
+        let drawH = drawW / aspect;
+        if (drawH > availH) {
+          drawH = availH;
+          drawW = drawH * aspect;
+        }
+        const startX = boxX + padL + (availW - drawW) / 2;
+        const startY = boxY + padT + (availH - drawH) / 2;
+        const frameT = cfg.frameStyle === "FRAMELESS" ? 2 : 5;
+        const innerX = startX + frameT;
+        const innerY = startY + frameT;
+        const innerW = Math.max(14, drawW - frameT * 2);
+        const innerH = Math.max(14, drawH - frameT * 2);
+
+        doc.rect(startX, startY, drawW, drawH).fillAndStroke(frameFill, frameStroke);
+
+        cfg.panels.forEach((p, pIdx) => {
+          const px = innerX + ((p.xMm ?? 0) / safeW) * innerW;
+          const py = innerY + ((p.yMm ?? 0) / safeH) * innerH;
+          const pw = Math.max(4, ((p.widthMm ?? 400) / safeW) * innerW);
+          const ph = Math.max(4, ((p.heightMm ?? 400) / safeH) * innerH);
+          const sashT = 2.5;
+          const mat = inferPanelMaterial(p);
+          const fill =
+            mat === "WOOD"
+              ? "#e6c79c"
+              : mat === "ALUMINIUM"
+              ? "#cbd5e1"
+              : mat === "UPVC_PANEL"
+              ? "#f1f5f9"
+              : mat === "MESH"
+              ? "#f8fafc"
+              : "#e0f2fe";
+          const stroke = mat === "WOOD" ? "#7c4a1d" : "#64748b";
+
+          doc.rect(px, py, pw, ph).lineWidth(0.8).fillAndStroke(sashFill, frameStroke);
+          const gx = px + sashT;
+          const gy = py + sashT;
+          const gw = Math.max(4, pw - sashT * 2);
+          const gh = Math.max(4, ph - sashT * 2);
+
+          if (Array.isArray(p.sections) && p.sections.length > 0) {
+            const pH = p.heightMm ?? safeH;
+            const totalSecH = p.sections.reduce((s, sec) => s + (sec.heightMm || 0), 0) || pH;
+            let sy = gy;
+            for (const sec of p.sections) {
+              const sh = Math.max(2, ((sec.heightMm || 100) / Math.max(pH, totalSecH)) * gh);
+              const sf =
+                sec.material === "WOOD"
+                  ? "#e6c79c"
+                  : sec.material === "ALUMINIUM"
+                  ? "#cbd5e1"
+                  : sec.material === "UPVC_PANEL"
+                  ? "#f1f5f9"
+                  : sec.material === "MESH"
+                  ? "#f8fafc"
+                  : "#e0f2fe";
+              const ss = sec.material === "WOOD" ? "#7c4a1d" : "#334155";
+              doc.rect(gx, sy, gw, sh).lineWidth(0.8).fillAndStroke(sf, ss);
+              if (gw >= 26 && sh >= 12) {
+                doc
+                  .fillColor("#0f172a")
+                  .font("Helvetica")
+                  .fontSize(5)
+                  .text(`${sec.label || ""} ${p.widthMm ?? 0}x${sec.heightMm}`, gx + 1, sy + sh / 2 - 3, {
+                    width: gw - 2,
+                    align: "center",
+                  });
+              }
+              sy += sh;
+            }
+          } else {
+            doc.rect(gx, gy, gw, gh).lineWidth(0.6).fillAndStroke(fill, stroke);
+            const drewPattern = drawPanelPatternPdf(p, gx, gy, gw, gh, cfg.panels.length, pIdx);
+            if (!drewPattern && p.kind === "FRENCH_DOOR") {
+              const rows = p.rows || 4;
+              const cols = p.cols || 2;
+              doc.strokeColor("#1e293b").lineWidth(0.8);
+              for (let r = 1; r < rows; r++) {
+                doc.moveTo(gx, gy + (r * gh) / rows).lineTo(gx + gw, gy + (r * gh) / rows).stroke();
+              }
+              for (let c = 1; c < cols; c++) {
+                doc.moveTo(gx + (c * gw) / cols, gy).lineTo(gx + (c * gw) / cols, gy + gh).stroke();
+              }
+            }
+            if (pw >= 18 && ph >= 14) {
+              doc.rect(px + pw / 2 - 12, py + ph / 2 - 7, 24, 14).fillOpacity(0.85).fill("#ffffff").fillOpacity(1);
+              doc
+                .fillColor("#0f172a")
+                .font("Helvetica-Bold")
+                .fontSize(6)
+                .text(p.label, px + 2, py + ph / 2 - 5.5, { width: pw - 4, align: "center" });
+              if (pw >= 28 && ph >= 22) {
+                doc
+                  .fillColor("#334155")
+                  .font("Helvetica")
+                  .fontSize(4.8)
+                  .text(`${p.widthMm ?? 0}×${p.heightMm ?? 0}`, px + 1, py + ph / 2 + 1.5, {
+                    width: pw - 2,
+                    align: "center",
+                  });
+              }
+            }
+          }
+
+          // Top width annotation for top-row panels
+          if ((p.yMm ?? 0) < 10 && pw >= 16) {
+            doc
+              .fillColor("#475569")
+              .font("Helvetica")
+              .fontSize(5.5)
+              .text(`${p.widthMm ?? 0}`, px, startY - 9, { width: pw, align: "center" });
+          }
+        });
+
+        // Bottom Width Dimension Line
+        const dimY = startY + drawH + 7;
+        doc.strokeColor(NAVY).lineWidth(0.6);
+        doc.moveTo(startX, startY + drawH + 1).lineTo(startX, dimY + 2).stroke();
+        doc.moveTo(startX + drawW, startY + drawH + 1).lineTo(startX + drawW, dimY + 2).stroke();
+        doc.moveTo(startX, dimY).lineTo(startX + drawW, dimY).stroke();
+        doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(6.8).text(`${safeW} mm`, startX, dimY + 1.5, {
+          width: drawW,
+          align: "center",
+        });
+
+        // Left Height Dimension Line
+        const dimX = startX - 8;
+        doc.strokeColor(NAVY).lineWidth(0.6);
+        doc.moveTo(startX - 2, startY).lineTo(dimX - 2, startY).stroke();
+        doc.moveTo(startX - 2, startY + drawH).lineTo(dimX - 2, startY + drawH).stroke();
+        doc.moveTo(dimX, startY).lineTo(dimX, startY + drawH).stroke();
+        doc.save();
+        doc.translate(dimX - 6, startY + drawH / 2);
+        doc.rotate(-90);
+        doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(6.8).text(`${safeH} mm`, -25, 0, { width: 50, align: "center" });
+        doc.restore();
+
+        doc.fillColor(SLATE_MID).font("Helvetica-Bold").fontSize(6).text(`FRONT ELEVATION (${cfg.viewSide || "INSIDE"} VIEW)`, boxX, dimY + 10, {
+          width: boxW,
+          align: "center",
+        });
+        return;
+      }
+
       if (
         comp.drawingType === "VENTILATION_FAN" ||
         comp.drawingType === "VENTILATION" ||
@@ -654,10 +1103,7 @@ export async function generateQuotationPdfBuffer(
       // Outer Frame
       doc
         .rect(startX, startY, drawW, drawH)
-        .fillAndStroke(
-          cfg.frameStyle === "METAL" ? "#334155" : "#f1f5f9",
-          "#1e293b"
-        );
+        .fillAndStroke(frameFill, frameStroke);
 
       const innerX = startX + frameT;
       const innerY = startY + frameT;
@@ -672,9 +1118,19 @@ export async function generateQuotationPdfBuffer(
         const ratio = (panel.widthRatio || 1) / totalRatio;
         const pw = idx === panels.length - 1 ? innerX + innerW - cursorX : innerW * ratio;
         const sashT = 2.5;
+        const panelMmW = panel.widthMm ?? Number(((comp.widthMm || 1800) * ratio).toFixed(0));
+
+        // Individual panel width label above frame
+        if (pw >= 16) {
+          doc
+            .fillColor("#475569")
+            .font("Helvetica")
+            .fontSize(5.5)
+            .text(`${panelMmW}`, cursorX, startY - 9, { width: pw, align: "center" });
+        }
 
         // Sash
-        doc.rect(cursorX, innerY, pw, innerH).fillAndStroke("#ffffff", "#334155");
+        doc.rect(cursorX, innerY, pw, innerH).fillAndStroke(sashFill, frameStroke);
 
         const gx = cursorX + sashT;
         const gy = innerY + sashT;
@@ -683,13 +1139,26 @@ export async function generateQuotationPdfBuffer(
         const cx = gx + gw / 2;
         const cy = gy + gh / 2;
 
-        // Glass / Mesh fill
+        // Glass / Material fill
+        const mat = inferPanelMaterial(panel);
+        const glassFill =
+          mat === "WOOD"
+            ? "#e6c79c"
+            : mat === "ALUMINIUM"
+            ? "#cbd5e1"
+            : mat === "UPVC_PANEL"
+            ? "#f1f5f9"
+            : panel.kind === "SLIDE_MESH"
+            ? "#f8fafc"
+            : "#e0f2fe";
         doc
           .rect(gx, gy, gw, gh)
-          .fillAndStroke(panel.kind === "SLIDE_MESH" ? "#f8fafc" : "#e0f2fe", "#64748b");
+          .fillAndStroke(glassFill, "#64748b");
+
+        const drewPattern = drawPanelPatternPdf(panel, gx, gy, gw, gh, panels.length, idx);
 
         // Mesh cross lines
-        if (panel.kind === "SLIDE_MESH") {
+        if (!drewPattern && panel.kind === "SLIDE_MESH") {
           doc.save();
           doc.strokeColor("#94a3b8").lineWidth(0.35);
           for (let mx = gx; mx < gx + gw; mx += 5) {
@@ -702,7 +1171,7 @@ export async function generateQuotationPdfBuffer(
         }
 
         // Ventilation louvers
-        if (panel.kind === "VENTILATION") {
+        if (!drewPattern && panel.kind === "VENTILATION") {
           const rows = panel.rows || 5;
           doc.strokeColor("#334155").lineWidth(0.7);
           for (let r = 1; r <= rows; r++) {
@@ -712,7 +1181,7 @@ export async function generateQuotationPdfBuffer(
         }
 
         // French Door Grid
-        if (panel.kind === "FRENCH_DOOR") {
+        if (!drewPattern && panel.kind === "FRENCH_DOOR") {
           const rows = panel.rows || 4;
           const cols = panel.cols || 2;
           doc.strokeColor("#1e293b").lineWidth(0.9);
@@ -826,12 +1295,13 @@ export async function generateQuotationPdfBuffer(
             .stroke();
         }
 
-        // Panel Label
+        // Panel Label (with subtle pill background so it stays crisp over patterns)
+        doc.rect(cx - 9, cy - 5, 18, 10).fillOpacity(0.85).fill("#ffffff").fillOpacity(1);
         doc
           .fillColor("#0f172a")
           .font("Helvetica-Bold")
-          .fontSize(7.5)
-          .text(panel.label, cx - 8, cy - 4, { width: 16, align: "center" });
+          .fontSize(7)
+          .text(panel.label, cx - 9, cy - 3.5, { width: 18, align: "center" });
 
         cursorX += pw;
       });
@@ -936,7 +1406,7 @@ export async function generateQuotationPdfBuffer(
 
           doc
             .rect(tCursorX, ty - 2, pw, 4)
-            .fillAndStroke(isMesh ? "#f1f5f9" : "#0f172a", "#1e293b");
+            .fillAndStroke(isMesh ? "#f1f5f9" : sashFill, frameStroke);
 
           if (!isMesh) {
             // Glass centerline
@@ -1002,10 +1472,8 @@ export async function generateQuotationPdfBuffer(
 
       // Part 1A: Product Details
       const detailRows: Array<[string, string]> = [
-        ["Code", comp.code || "-"],
-        ["Size", `W = ${comp.widthMm.toFixed(2)}; H = ${comp.heightMm.toFixed(2)}`],
         ["Name", comp.name || "-"],
-        ["Brand", comp.brandName || "-"],
+        ["Size", `W = ${comp.widthMm.toFixed(2)}; H = ${comp.heightMm.toFixed(2)}`],
         ["Profile System", comp.profileSystem || "-"],
         ["Location", comp.location || "-"],
         ["Glass", comp.glassType || "-"],
@@ -1035,7 +1503,6 @@ export async function generateQuotationPdfBuffer(
 
       // Part 2: Profile
       const profileRows: Array<[string, string]> = [];
-      if (comp.profileColour?.trim()) profileRows.push(["Profile Color", comp.profileColour.trim()]);
       if (comp.meshType?.trim()) profileRows.push(["MeshType", comp.meshType.trim()]);
       if (comp.track?.trim()) profileRows.push(["Track", comp.track.trim()]);
       if (comp.trackRi?.trim()) profileRows.push(["Track RI", comp.trackRi.trim()]);
@@ -1122,7 +1589,7 @@ export async function generateQuotationPdfBuffer(
         .font("Helvetica-Bold")
         .fontSize(9.5)
         .text(
-          `#${index + 1}  ${comp.code} — ${comp.name}`,
+          `#${index + 1} — ${comp.name}`,
           MARGIN + 10,
           y + 7,
           { width: 310, ellipsis: true }
@@ -1370,19 +1837,19 @@ export async function generateQuotationPdfBuffer(
         doc.rect(MARGIN + cardW + 12, y, cardW, 102).fillAndStroke(SLATE_LIGHT, BORDER);
 
         doc.rect(MARGIN, y, cardW, 20).fill(NAVY);
-        doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(8.5).text("QUOTATION & SITE REFERENCE", MARGIN + 10, y + 6);
+        doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(8.5).text("QUOTATION & SITE CONTACT", MARGIN + 10, y + 6);
 
         doc.fillColor(SLATE_MID).font("Helvetica-Bold").fontSize(8)
           .text("Quotation No:", MARGIN + 10, y + 28)
           .text("Date:", MARGIN + 10, y + 44)
-          .text("Site / Project:", MARGIN + 10, y + 60)
-          .text("Site Address:", MARGIN + 10, y + 76);
+          .text("Site Contact:", MARGIN + 10, y + 60)
+          .text("Contact No:", MARGIN + 10, y + 76);
 
         doc.fillColor(SLATE_DARK).font("Helvetica-Bold").fontSize(8.5)
           .text(quotation.quotationNumber, MARGIN + 82, y + 28, { width: cardW - 92, ellipsis: true })
           .text(formatDate(quotation.quotationDate), MARGIN + 82, y + 44, { width: cardW - 92 })
-          .text(quotation.siteName || "-", MARGIN + 82, y + 60, { width: cardW - 92, ellipsis: true });
-        doc.font("Helvetica").fontSize(8).text(quotation.siteLocation || "-", MARGIN + 82, y + 76, { width: cardW - 92, height: 22, ellipsis: true });
+          .text(quotation.siteContactPerson || "-", MARGIN + 82, y + 60, { width: cardW - 92, ellipsis: true });
+        doc.font("Helvetica").fontSize(8).text(quotation.siteContactNumber || "-", MARGIN + 82, y + 76, { width: cardW - 92, ellipsis: true });
 
         const rx = MARGIN + cardW + 12;
         doc.rect(rx, y, cardW, 20).fill(ACCENT);
@@ -1391,15 +1858,13 @@ export async function generateQuotationPdfBuffer(
         doc.fillColor(SLATE_MID).font("Helvetica-Bold").fontSize(8)
           .text("Customer:", rx + 10, y + 28)
           .text("Phone:", rx + 10, y + 44)
-          .text("Email:", rx + 10, y + 60)
-          .text("Address:", rx + 10, y + 76);
+          .text("Address:", rx + 10, y + 60);
 
         doc.fillColor(SLATE_DARK).font("Helvetica-Bold").fontSize(8.5)
           .text(custName, rx + 68, y + 28, { width: cardW - 78, ellipsis: true });
         doc.font("Helvetica").fontSize(8)
           .text(custPhone || "-", rx + 68, y + 44, { width: cardW - 78, ellipsis: true })
-          .text(custEmail || "-", rx + 68, y + 60, { width: cardW - 78, ellipsis: true })
-          .text(custAddress || "-", rx + 68, y + 76, { width: cardW - 78, height: 22, ellipsis: true });
+          .text(custAddress || "-", rx + 68, y + 60, { width: cardW - 78, height: 34, ellipsis: true });
 
         y += 120;
         doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(12).text(`Dear ${custName},`, MARGIN, y);
@@ -1480,13 +1945,13 @@ export async function generateQuotationPdfBuffer(
       // Quotation Information Box
       let y = 154;
       doc
-        .rect(MARGIN, y, CONTENT_W, 96)
+        .rect(MARGIN, y, CONTENT_W, 92)
         .fill("#FFFFFF")
         .strokeColor(BORDER)
         .lineWidth(1)
         .stroke();
 
-      doc.rect(MARGIN, y, 4, 96).fill(ACCENT);
+      doc.rect(MARGIN, y, 4, 92).fill(ACCENT);
 
       doc
         .fillColor(ACCENT)
@@ -1500,12 +1965,10 @@ export async function generateQuotationPdfBuffer(
         .fontSize(8.5)
         .text("Quotation Number:", MARGIN + 14, y + 28)
         .text("Date:", MARGIN + 280, y + 28)
-        .text("Customer Name:", MARGIN + 14, y + 44)
-        .text("Customer Phone:", MARGIN + 280, y + 44)
-        .text("Site / Project:", MARGIN + 14, y + 60)
-        .text("Site Address:", MARGIN + 280, y + 60)
-        .text("Site Contact:", MARGIN + 14, y + 76)
-        .text("Customer Email:", MARGIN + 280, y + 76);
+        .text("Customer Name:", MARGIN + 14, y + 46)
+        .text("Customer Phone:", MARGIN + 280, y + 46)
+        .text("Customer Address:", MARGIN + 14, y + 64)
+        .text("Site Contact:", MARGIN + 280, y + 64);
 
       doc
         .fillColor(SLATE_DARK)
@@ -1513,27 +1976,25 @@ export async function generateQuotationPdfBuffer(
         .fontSize(9)
         .text(quotation.quotationNumber, MARGIN + 105, y + 28, { width: 165 })
         .text(formatDate(quotation.quotationDate), MARGIN + 375, y + 28, { width: 145 })
-        .text(custName, MARGIN + 105, y + 44, { width: 165, ellipsis: true })
-        .text(quotation.siteName || "Architectural Glass & Door System", MARGIN + 105, y + 60, { width: 165, ellipsis: true });
+        .text(custName, MARGIN + 105, y + 46, { width: 165, ellipsis: true });
 
       doc
         .font("Helvetica")
         .fontSize(8.5)
-        .text(custPhone || "-", MARGIN + 375, y + 44, { width: 145, ellipsis: true })
-        .text(quotation.siteLocation || "-", MARGIN + 375, y + 60, {
-          width: 145,
-          height: 16,
+        .text(custPhone || "-", MARGIN + 375, y + 46, { width: 145, ellipsis: true })
+        .text(custAddress || "-", MARGIN + 105, y + 64, {
+          width: 165,
+          height: 22,
           ellipsis: true,
         })
         .text(
           quotation.siteContactPerson
             ? `${quotation.siteContactPerson}${quotation.siteContactNumber ? ` (${quotation.siteContactNumber})` : ""}`
             : "-",
-          MARGIN + 105,
-          y + 76,
-          { width: 165, ellipsis: true }
-        )
-        .text(custEmail || "-", MARGIN + 375, y + 76, { width: 145, ellipsis: true });
+          MARGIN + 375,
+          y + 64,
+          { width: 145, ellipsis: true }
+        );
 
       // Subtle Forest-Green Divider
       y += 110;

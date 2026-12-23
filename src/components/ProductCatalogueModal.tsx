@@ -33,6 +33,11 @@ export interface CatalogueProduct {
   defaultHeightMm: number;
   defaultRatePerSqFt: number;
   showUpvcFields?: boolean | null;
+  designMode?: string;
+  cadFileUrl?: string | null;
+  cadFileName?: string | null;
+  cadFileFormat?: string | null;
+  cadFileSize?: number | null;
   description?: string | null;
   images: Array<{
     id: string;
@@ -198,9 +203,16 @@ export function ProductCatalogueModal({
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-[#5D7043]">
-                        {prod.code}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-[#5D7043]">
+                          {prod.code}
+                        </span>
+                        {prod.designMode === "UPLOAD" && prod.cadFileFormat && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#E9EDE3] text-[#5D7043]">
+                            {prod.cadFileFormat}
+                          </span>
+                        )}
+                      </div>
                       {prod.brand && (
                         <span className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                           {prod.brand.name}

@@ -63,6 +63,11 @@ export async function POST(req: NextRequest) {
         defaultPanelsJson: body.defaultPanelsJson
           ? String(body.defaultPanelsJson)
           : JSON.stringify(getDefaultDrawingConfig(drawingType, defaultWidthMm)),
+        designMode: body.designMode === "UPLOAD" ? "UPLOAD" : "MANUAL",
+        cadFileUrl: body.cadFileUrl || null,
+        cadFileName: body.cadFileName || null,
+        cadFileFormat: body.cadFileFormat || null,
+        cadFileSize: body.cadFileSize ? Number(body.cadFileSize) : null,
         defaultWidthMm,
         defaultHeightMm,
         defaultRatePerSqFt,

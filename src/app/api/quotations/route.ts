@@ -227,6 +227,7 @@ export async function POST(req: NextRequest) {
         validUntil: body.validUntil ? new Date(body.validUntil) : null,
         referenceNumber: body.referenceNumber || null,
         salesperson: body.salesperson || session.name,
+        profileColour: body.profileColour ? String(body.profileColour).trim() : null,
         remarks: body.remarks || null,
         status: body.status || "Draft",
         gstPercent:

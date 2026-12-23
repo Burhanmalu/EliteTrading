@@ -623,7 +623,6 @@ export function QuotationsListClient() {
                     <th className="px-4 py-3 whitespace-nowrap">Quotation #</th>
                     <th className="px-4 py-3 whitespace-nowrap">Company</th>
                     <th className="px-4 py-3 whitespace-nowrap">Customer</th>
-                    <th className="px-4 py-3 whitespace-nowrap">Site Name</th>
                     <th className="px-4 py-3 whitespace-nowrap">Date</th>
                     <th className="px-4 py-3 text-center whitespace-nowrap">Items</th>
                     <th className="px-4 py-3 text-right whitespace-nowrap">Sq.Ft.</th>
@@ -684,13 +683,6 @@ export function QuotationsListClient() {
                               </span>
                             )}
                           </div>
-                        </td>
-
-                        {/* Site Name */}
-                        <td className="px-4 py-3.5 align-middle max-w-[160px]">
-                          <span className="text-xs text-[#252820] truncate block">
-                            {q.siteName || "—"}
-                          </span>
                         </td>
 
                         {/* Date */}
@@ -861,9 +853,6 @@ export function QuotationsListClient() {
                         <div className="font-bold text-sm text-[#252820]">
                           {q.customerName || q.customer?.name || "Direct Customer"}
                         </div>
-                        {q.siteName && (
-                          <div className="text-[11px] text-[#73786D]">{q.siteName}</div>
-                        )}
                       </div>
                       <span
                         className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${

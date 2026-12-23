@@ -15,6 +15,11 @@ import {
   CheckCircle2,
   Search,
   Edit2,
+  Download,
+  ExternalLink,
+  AlertTriangle,
+  X,
+  Archive,
 } from "lucide-react";
 import { DRAWING_TYPE_LABELS } from "@/lib/drawing-types";
 import { TechnicalDrawingSvg } from "./TechnicalDrawingSvg";
@@ -94,6 +99,56 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
     roleId: "",
     password: "",
   });
+
+  // Delete Product Template Modal state
+  const [deleteTarget, setDeleteTarget] = useState<Record<string, unknown> | null>(null);
+  const [deletingProduct, setDeletingProduct] = useState(false);
+  const [deleteQuotationWarning, setDeleteQuotationWarning] = useState<{
+    count: number;
+    message: string;
+  } | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const handleConfirmDeleteProduct = async (action: "delete" | "archive" | "force") => {
+    if (!deleteTarget) return;
+    const id = String(deleteTarget.id);
+    setDeletingProduct(true);
+    setDeleteError(null);
+    try {
+      const qs = action === "archive" ? "?mode=archive" : action === "force" ? "?force=true" : "";
+      const res = await fetch(`/api/products/${id}${qs}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+
+      if (res.status === 409 && data.inUse) {
+        setDeleteQuotationWarning({
+          count: Number(data.quotationCount) || 1,
+          message:
+            data.error ||
+            "This product is referenced by existing quotations.",
+        });
+        return;
+      }
+
+      if (!res.ok) {
+        setDeleteError(data.error || "Failed to delete product template.");
+        return;
+      }
+
+      // Immediately update catalogue state without requiring a page reload
+      setProducts((prev) => prev.filter((item) => String(item.id) !== id));
+      setDeleteTarget(null);
+      setDeleteQuotationWarning(null);
+      notify(
+        action === "archive"
+          ? "Product archived successfully."
+          : "Product deleted successfully."
+      );
+    } catch {
+      setDeleteError("Network error while deleting product template.");
+    } finally {
+      setDeletingProduct(false);
+    }
+  };
 
   // Drawing Editor modal & filters
   const [editorModalOpen, setEditorModalOpen] = useState(false);
@@ -930,6 +985,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                     viewType?: string | null;
                   }>) || [];
                 const defImg = imgs.find((i) => i.isDefault)?.url || imgs[0]?.url || null;
+                const isUploadedCad = p.designMode === "UPLOAD" && Boolean(p.cadFileUrl);
                 return (
                   <div
                     key={String(p.id)}
@@ -937,9 +993,16 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                   >
                     <div>
                       <div className="flex items-center justify-between text-xs mb-1.5">
-                        <span className="font-mono font-bold px-2 py-0.5 rounded bg-[#F6F7F3] text-[#5D7043] border border-[#E2E5DC]">
-                          {String(p.code)}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-bold px-2 py-0.5 rounded bg-[#F6F7F3] text-[#5D7043] border border-[#E2E5DC]">
+                            {String(p.code)}
+                          </span>
+                          {isUploadedCad && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#E9EDE3] text-[#5D7043]">
+                              {String(p.cadFileFormat || "CAD")}
+                            </span>
+                          )}
+                        </div>
                         <span className="font-semibold text-slate-700">
                           {formatINR(Number(p.defaultRatePerSqFt))}/sq.ft
                         </span>
@@ -967,17 +1030,51 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                     </div>
 
                     <div className="space-y-2 pt-2 border-t border-slate-100">
+                      {isUploadedCad && (
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <a
+                            href={String(p.cadFileUrl)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border border-[#E2E5DC] bg-[#F6F7F3] text-[#252820] text-[11px] font-semibold hover:bg-[#E9EDE3] transition"
+                          >
+                            <ExternalLink className="w-3 h-3" /> Open Drawing
+                          </a>
+                          <a
+                            href={`${String(p.cadFileUrl)}?download=1`}
+                            download={String(p.cadFileName || "cad-design")}
+                            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border border-[#5D7043]/30 bg-[#E9EDE3]/60 text-[#5D7043] text-[11px] font-semibold hover:bg-[#5D7043] hover:text-white transition"
+                          >
+                            <Download className="w-3 h-3" /> Download CAD
+                          </a>
+                        </div>
+                      )}
                       {isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditorProduct(p);
-                            setEditorModalOpen(true);
-                          }}
-                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5D7043]/10 text-[#5D7043] text-xs font-semibold hover:bg-[#5D7043] hover:text-white transition"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" /> Edit Drawing &amp; Panels
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditorProduct(p);
+                              setEditorModalOpen(true);
+                            }}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5D7043]/10 text-[#5D7043] text-xs font-semibold hover:bg-[#5D7043] hover:text-white transition"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" /> Edit Drawing &amp; Panels
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteTarget(p);
+                              setDeleteQuotationWarning(null);
+                              setDeleteError(null);
+                            }}
+                            title="Delete Product"
+                            aria-label="Delete Product"
+                            className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white transition shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       )}
 
                       {/* Multi-view Image List & Upload */}
@@ -1053,6 +1150,125 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
               brands={brands as any}
               onSave={handleSaveProductTemplate}
             />
+
+            {/* Delete Product Template Confirmation Modal */}
+            {deleteTarget && (
+              <div
+                className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+                onClick={() => !deletingProduct && setDeleteTarget(null)}
+              >
+                <div
+                  className="bg-white rounded-2xl border border-[#E2E5DC] shadow-2xl w-full max-w-md overflow-hidden"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="px-5 py-4 bg-rose-600 text-white flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="w-5 h-5" />
+                      <h3 className="font-bold text-sm">Delete Product Template?</h3>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={deletingProduct}
+                      onClick={() => setDeleteTarget(null)}
+                      className="p-1 rounded-lg hover:bg-white/20"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="p-5 space-y-4 text-xs">
+                    <div className="bg-[#F6F7F3] border border-[#E2E5DC] rounded-xl p-3 space-y-1.5">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-[#73786D]">Product Name:</span>
+                        <span className="font-bold text-[#252820] text-right">{String(deleteTarget.name)}</span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-[#73786D]">Product Code:</span>
+                        <span className="font-mono font-bold text-[#5D7043]">{String(deleteTarget.code)}</span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-[#73786D]">Category:</span>
+                        <span className="font-semibold text-[#252820]">
+                          {(deleteTarget.category as { name: string } | null)?.name || "—"}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-[#73786D]">Brand / System:</span>
+                        <span className="font-semibold text-[#252820]">
+                          {(deleteTarget.brand as { name: string } | null)?.name || "No Brand"}
+                        </span>
+                      </div>
+                    </div>
+
+                    {deleteQuotationWarning ? (
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1.5">
+                        <div className="font-bold flex items-center gap-1.5">
+                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                          Referenced in {deleteQuotationWarning.count} Existing Quotation(s)
+                        </div>
+                        <p className="leading-relaxed text-[11px]">
+                          Historical quotation snapshots, pricing, and drawing references will be preserved. You can archive this product to hide it from the active catalogue, or permanently delete the template.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3 leading-relaxed font-medium">
+                        This action will permanently delete this product template and its associated drawing data. This action cannot be undone.
+                      </p>
+                    )}
+
+                    {deleteError && (
+                      <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-medium">
+                        {deleteError}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#E2E5DC]">
+                      <button
+                        type="button"
+                        disabled={deletingProduct}
+                        onClick={() => setDeleteTarget(null)}
+                        className="px-3.5 py-2 rounded-lg border border-[#E2E5DC] bg-white text-slate-700 font-semibold hover:bg-slate-50"
+                      >
+                        Cancel
+                      </button>
+
+                      {deleteQuotationWarning ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={deletingProduct}
+                            onClick={() => handleConfirmDeleteProduct("archive")}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#5D7043] hover:bg-[#465633] text-white font-bold disabled:opacity-50"
+                          >
+                            <Archive className="w-3.5 h-3.5" />
+                            {deletingProduct ? "Archiving..." : "Archive Product"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingProduct}
+                            onClick={() => handleConfirmDeleteProduct("force")}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            {deletingProduct ? "Deleting..." : "Delete Anyway"}
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={deletingProduct}
+                          onClick={() => handleConfirmDeleteProduct("delete")}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          {deletingProduct ? "Deleting..." : "Yes, Delete Product"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         );
       })()}

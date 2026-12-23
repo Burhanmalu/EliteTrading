@@ -14,20 +14,58 @@ export type PanelKind =
 
 export type SlideDirection = "LEFT" | "RIGHT" | "BOTH" | "NONE";
 
+export type PanelMaterial =
+  | "GLASS"
+  | "WOOD"
+  | "ALUMINIUM"
+  | "MESH"
+  | "UPVC_PANEL"
+  | "LOUVER";
+
+export interface PanelSectionConfig {
+  id: string;
+  label: string;
+  material: PanelMaterial;
+  heightMm: number;
+  rows?: number;
+  cols?: number;
+}
+
 export interface DrawingPanelConfig {
   id: string;
-  label: string; // e.g., G, M, F, O, V, TT, TH, SD
+  label: string; // e.g., G, M, F, O, V, TT, TH, SD, W1
   kind: PanelKind;
+  material?: PanelMaterial;
   widthRatio: number; // relative or mm
   widthMm?: number;
+  heightMm?: number;
+  xMm?: number;
+  yMm?: number;
+  thicknessMm?: number;
   slideDirection?: SlideDirection;
   rows?: number; // for French doors or louvers
   cols?: number;
+  sections?: PanelSectionConfig[];
+  pattern?:
+    | "NONE"
+    | "STEPPED_DIAGONAL_L"
+    | "STEPPED_DIAGONAL_R"
+    | "CNC_HOURGLASS"
+    | "CHEVRON_WOOD"
+    | "MESH_TOP_METAL_BOTTOM"
+    | "GEO_PARQUET_1"
+    | "GEO_PARQUET_2"
+    | "GEO_PARQUET_3"
+    | "CHEVRON_4P_OUTER_L"
+    | "CHEVRON_4P_INNER_L"
+    | "CHEVRON_4P_INNER_R"
+    | "CHEVRON_4P_OUTER_R";
 }
 
 export interface DrawingConfig {
   panels: DrawingPanelConfig[];
   viewSide: "INSIDE" | "OUTSIDE";
+  layoutMode?: "AUTO" | "FREEFORM";
   trackCount?: number;
   frameDepthMm?: number;
   isLType?: boolean;
@@ -616,4 +654,291 @@ export function isVentilationProduct(
     return true;
   if (name && /ventilation/i.test(name)) return true;
   return false;
+}
+
+export function inferPanelMaterial(panel: DrawingPanelConfig): PanelMaterial {
+  if (panel.material) return panel.material;
+  if (panel.kind === "SLIDE_MESH") return "MESH";
+  if (panel.kind === "VENTILATION") return "LOUVER";
+  if (panel.kind === "CORNER_POST") return "ALUMINIUM";
+  return "GLASS";
+}
+
+export function isFreeformLayout(config?: DrawingConfig | null): boolean {
+  if (!config) return false;
+  if (config.layoutMode === "AUTO") return false;
+  if (config.layoutMode === "FREEFORM") return true;
+  return (config.panels || []).some(
+    (p) => p.xMm !== undefined && p.yMm !== undefined && p.heightMm !== undefined
+  );
+}
+
+export function convertAutoPanelsToFreeform(
+  panels: DrawingPanelConfig[],
+  totalWidthMm: number,
+  totalHeightMm: number
+): DrawingPanelConfig[] {
+  const safeW = Math.max(100, Number(totalWidthMm) || 1800);
+  const safeH = Math.max(100, Number(totalHeightMm) || 1500);
+  const totalRatio = panels.reduce((sum, p) => sum + (p.widthRatio || 1), 0) || 1;
+  let cursorX = 0;
+
+  return panels.map((p, idx) => {
+    const ratio = (p.widthRatio || 1) / totalRatio;
+    const w = idx === panels.length - 1 ? Math.max(50, safeW - cursorX) : Math.max(50, Math.round(safeW * ratio));
+    const res: DrawingPanelConfig = {
+      ...p,
+      material: inferPanelMaterial(p),
+      xMm: cursorX,
+      yMm: 0,
+      widthMm: p.widthMm && p.widthMm > 0 ? p.widthMm : w,
+      heightMm: p.heightMm && p.heightMm > 0 ? p.heightMm : safeH,
+      thicknessMm: p.thicknessMm ?? 24,
+    };
+    cursorX += res.widthMm!;
+    return res;
+  });
+}
+
+export interface PanelLayoutValidation {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+  totalAreaMm2: number;
+  occupiedAreaMm2: number;
+  gapAreaMm2: number;
+  occupancyPct: number;
+  hasGaps: boolean;
+  invalidPanelIndices: number[];
+  overlappingPairs: Array<[number, number]>;
+}
+
+/**
+ * Validates independent X, Y, Width, Height panel layout against overall dimensions.
+ * Panels sharing a boundary edge (touching) are NOT treated as overlapping.
+ */
+export function validatePanelLayout(
+  panels: DrawingPanelConfig[],
+  totalWidthMm: number,
+  totalHeightMm: number
+): PanelLayoutValidation {
+  const safeW = Math.max(1, Number(totalWidthMm) || 0);
+  const safeH = Math.max(1, Number(totalHeightMm) || 0);
+  const totalAreaMm2 = safeW * safeH;
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const invalidSet = new Set<number>();
+  const overlappingPairs: Array<[number, number]> = [];
+
+  const rects = panels.map((p, idx) => {
+    const x = Number(p.xMm ?? 0);
+    const y = Number(p.yMm ?? 0);
+    const w = Number(p.widthMm ?? 0);
+    const h = Number(p.heightMm ?? 0);
+    const label = p.label || `Panel #${idx + 1}`;
+
+    if (!Number.isFinite(w) || w <= 0 || !Number.isFinite(h) || h <= 0) {
+      errors.push(`${label}: Width and Height must be greater than 0 mm.`);
+      invalidSet.add(idx);
+    }
+    if (!Number.isFinite(x) || x < 0 || !Number.isFinite(y) || y < 0) {
+      errors.push(`${label}: X and Y positions cannot be negative.`);
+      invalidSet.add(idx);
+    }
+    if (x + w > safeW + 0.01) {
+      errors.push(`${label}: Extends beyond right boundary (${x + w} mm > ${safeW} mm).`);
+      invalidSet.add(idx);
+    }
+    if (y + h > safeH + 0.01) {
+      errors.push(`${label}: Extends beyond bottom boundary (${y + h} mm > ${safeH} mm).`);
+      invalidSet.add(idx);
+    }
+
+    // Validate internal vertical sections if defined
+    if (Array.isArray(p.sections) && p.sections.length > 0) {
+      let secSum = 0;
+      for (const sec of p.sections) {
+        const sh = Number(sec.heightMm || 0);
+        if (!Number.isFinite(sh) || sh <= 0) {
+          errors.push(`${label} → ${sec.label || "Section"}: Height must be greater than 0 mm.`);
+          invalidSet.add(idx);
+        } else {
+          secSum += sh;
+        }
+      }
+      if (secSum > h + 0.5) {
+        errors.push(`${label}: Internal sections total (${secSum} mm) exceeds panel height (${h} mm).`);
+        invalidSet.add(idx);
+      } else if (Math.abs(secSum - h) > 0.5) {
+        warnings.push(`${label}: Internal sections total ${secSum} mm of ${h} mm panel height.`);
+      }
+    }
+
+    return { idx, label, x, y, w, h };
+  });
+
+  // Check pairwise overlaps (strictly positive intersection area; touching edges allowed)
+  for (let i = 0; i < rects.length; i++) {
+    for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i];
+      const b = rects[j];
+      if (a.w <= 0 || a.h <= 0 || b.w <= 0 || b.h <= 0) continue;
+      const overlapX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const overlapY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      if (overlapX > 0.01 && overlapY > 0.01) {
+        errors.push(
+          `Overlap detected between ${a.label} and ${b.label} (${Math.round(overlapX)} × ${Math.round(overlapY)} mm).`
+        );
+        invalidSet.add(i);
+        invalidSet.add(j);
+        overlappingPairs.push([i, j]);
+      }
+    }
+  }
+
+  // Compute exact union area inside [0, safeW] x [0, safeH] via coordinate compression
+  const clipped = rects
+    .filter((r) => r.w > 0 && r.h > 0)
+    .map((r) => ({
+      x1: Math.max(0, Math.min(safeW, r.x)),
+      y1: Math.max(0, Math.min(safeH, r.y)),
+      x2: Math.max(0, Math.min(safeW, r.x + r.w)),
+      y2: Math.max(0, Math.min(safeH, r.y + r.h)),
+    }))
+    .filter((r) => r.x2 > r.x1 && r.y2 > r.y1);
+
+  let occupiedAreaMm2 = 0;
+  if (clipped.length > 0) {
+    const xs = Array.from(new Set(clipped.flatMap((r) => [r.x1, r.x2]))).sort((a, b) => a - b);
+    const ys = Array.from(new Set(clipped.flatMap((r) => [r.y1, r.y2]))).sort((a, b) => a - b);
+    for (let xi = 0; xi < xs.length - 1; xi++) {
+      const dx = xs[xi + 1] - xs[xi];
+      if (dx <= 0) continue;
+      for (let yi = 0; yi < ys.length - 1; yi++) {
+        const dy = ys[yi + 1] - ys[yi];
+        if (dy <= 0) continue;
+        const cx = (xs[xi] + xs[xi + 1]) / 2;
+        const cy = (ys[yi] + ys[yi + 1]) / 2;
+        if (clipped.some((r) => cx >= r.x1 && cx <= r.x2 && cy >= r.y1 && cy <= r.y2)) {
+          occupiedAreaMm2 += dx * dy;
+        }
+      }
+    }
+  }
+
+  const gapAreaMm2 = Math.max(0, Math.round(totalAreaMm2 - occupiedAreaMm2));
+  const occupancyPct = totalAreaMm2 > 0 ? Number(((occupiedAreaMm2 / totalAreaMm2) * 100).toFixed(1)) : 0;
+  const hasGaps = gapAreaMm2 > 1;
+  if (hasGaps) {
+    warnings.push(
+      `Uncovered gap area detected: ${(gapAreaMm2 / 1_000_000).toFixed(3)} m² (${(100 - occupancyPct).toFixed(1)}% of overall frame).`
+    );
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    warnings,
+    totalAreaMm2,
+    occupiedAreaMm2: Math.round(occupiedAreaMm2),
+    gapAreaMm2,
+    occupancyPct,
+    hasGaps,
+    invalidPanelIndices: Array.from(invalidSet),
+    overlappingPairs,
+  };
+}
+
+export function scaleFreeformConfig(
+  config: DrawingConfig,
+  prevW: number,
+  prevH: number,
+  nextW: number,
+  nextH: number
+): DrawingConfig {
+  const sx = prevW > 0 ? nextW / prevW : 1;
+  const sy = prevH > 0 ? nextH / prevH : 1;
+  return {
+    ...config,
+    panels: (config.panels || []).map((p) => ({
+      ...p,
+      xMm: p.xMm !== undefined ? Number((p.xMm * sx).toFixed(2)) : undefined,
+      yMm: p.yMm !== undefined ? Number((p.yMm * sy).toFixed(2)) : undefined,
+      widthMm: p.widthMm !== undefined ? Math.max(1, Number((p.widthMm * sx).toFixed(2))) : undefined,
+      heightMm: p.heightMm !== undefined ? Math.max(1, Number((p.heightMm * sy).toFixed(2))) : undefined,
+      sections: p.sections?.map((sec) => ({
+        ...sec,
+        heightMm: Math.max(1, Number((sec.heightMm * sy).toFixed(2))),
+      })),
+    })),
+  };
+}
+
+/**
+ * Evenly distributes totalWidthMm across all panels (to 2 decimal places),
+ * ensuring the exact sum of panel widths equals totalWidthMm without altering panel heights.
+ */
+export function distributePanelWidths(
+  totalWidthMm: number,
+  panels: DrawingPanelConfig[],
+  defaultHeightMm?: number
+): DrawingPanelConfig[] {
+  const safeTotal = Math.max(1, Number(totalWidthMm) || 100);
+  const count = Math.max(1, panels.length);
+  const eachW = Number((safeTotal / count).toFixed(2));
+  let cursorX = 0;
+
+  return panels.map((p, idx) => {
+    const w =
+      idx === count - 1
+        ? Number(Math.max(1, safeTotal - eachW * (count - 1)).toFixed(2))
+        : eachW;
+    const updated: DrawingPanelConfig = {
+      ...p,
+      widthMm: w,
+      widthRatio: Number((w / safeTotal).toFixed(6)),
+      xMm: Number(cursorX.toFixed(2)),
+      yMm: p.yMm ?? 0,
+      heightMm: p.heightMm ?? defaultHeightMm,
+    };
+    cursorX += w;
+    return updated;
+  });
+}
+
+export interface ProfileColorPalette {
+  frameFill: string;
+  frameStroke: string;
+  sashFill: string;
+}
+
+/**
+ * Resolves consistent frame and sash colors from a profileColour label
+ * and frameStyle across both web SVG and PDF CAD renderers.
+ */
+export function resolveProfileColors(
+  colour?: string | null,
+  frameStyle?: string | null
+): ProfileColorPalette {
+  const isMetal = frameStyle === "METAL";
+  const isFrameless = frameStyle === "FRAMELESS";
+  const defaultFrameStroke = isMetal ? "#0f172a" : "#1e293b";
+  const defaultFrameFill = isMetal ? "#334155" : isFrameless ? "#f8fafc" : "#f1f5f9";
+  const defaultSashFill = isMetal ? "#475569" : isFrameless ? "#ffffff" : "#ffffff";
+
+  if (!colour || !colour.trim()) {
+    return { frameFill: defaultFrameFill, frameStroke: defaultFrameStroke, sashFill: defaultSashFill };
+  }
+  const c = colour.trim().toLowerCase();
+  if (c.includes("white")) return { frameFill: "#f8fafc", frameStroke: "#475569", sashFill: "#ffffff" };
+  if (c.includes("charcoal")) return { frameFill: "#2b2e33", frameStroke: "#0f172a", sashFill: "#33373d" };
+  if (c.includes("matte black") || c === "black") return { frameFill: "#18181b", frameStroke: "#09090b", sashFill: "#27272a" };
+  if (c.includes("anthracite")) return { frameFill: "#3f464d", frameStroke: "#1e293b", sashFill: "#4b5563" };
+  if (c.includes("silver")) return { frameFill: "#cbd5e1", frameStroke: "#475569", sashFill: "#e2e8f0" };
+  if (c.includes("grey") || c.includes("gray")) return { frameFill: "#94a3b8", frameStroke: "#334155", sashFill: "#cbd5e1" };
+  if (c.includes("golden oak")) return { frameFill: "#c68b59", frameStroke: "#7c4a1d", sashFill: "#d49b6a" };
+  if (c.includes("dark oak")) return { frameFill: "#5c4033", frameStroke: "#2d1e17", sashFill: "#6f4e37" };
+  if (c.includes("wood")) return { frameFill: "#b6834c", frameStroke: "#6b3e14", sashFill: "#c9965b" };
+  if (c.includes("brown")) return { frameFill: "#6d4c41", frameStroke: "#3e2723", sashFill: "#795548" };
+  return { frameFill: defaultFrameFill, frameStroke: defaultFrameStroke, sashFill: defaultSashFill };
 }

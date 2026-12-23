@@ -18,12 +18,13 @@ import {
 } from "lucide-react";
 import { formatDate, formatINR, formatNumber } from "@/lib/format";
 import { StatusBadge } from "./StatusBadge";
-import { TechnicalDrawingSvg } from "./TechnicalDrawingSvg";
+import { QuotationCadViewer } from "./QuotationCadViewer";
 import {
   computeVentilationFanMetrics,
   parseDrawingConfig,
   isVentilationProduct,
 } from "@/lib/drawing-types";
+import { resolveQuotationTheme } from "@/lib/quotation-theme";
 
 function WhatsAppIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
@@ -69,6 +70,7 @@ interface QuotationViewProps {
     quotationDate: string;
     referenceNumber?: string | null;
     salesperson?: string | null;
+    profileColour?: string | null;
     remarks?: string | null;
     status: string;
     gstPercent: number;
@@ -154,6 +156,7 @@ interface QuotationViewProps {
     }>;
   };
   company: {
+    companyKey?: string | null;
     companyName: string;
     tagline: string;
     website: string;
@@ -162,6 +165,10 @@ interface QuotationViewProps {
     address: string;
     gstNumber: string;
     logoUrl?: string | null;
+    pdfHeaderLogoUrl?: string | null;
+    pdfCompanyName?: string | null;
+    pdfCompanyAddress?: string | null;
+    pdfPrimaryColor?: string | null;
   };
   revisions: Array<{
     id: string;
@@ -181,6 +188,18 @@ export function QuotationViewClient({
   const searchParams = useSearchParams();
   const [status, setStatus] = useState(quotation.status);
   const [sharingPdf, setSharingPdf] = useState(false);
+
+  const theme = resolveQuotationTheme(quotation.companyBrand, company);
+  const displayCompanyName =
+    company.pdfCompanyName ||
+    company.companyName ||
+    (theme.isNational ? "National" : "EliteTrading");
+  const displayCompanyAddress = company.pdfCompanyAddress || company.address || "";
+  const displayLogoUrl =
+    company.pdfHeaderLogoUrl ||
+    company.logoUrl ||
+    (theme.isNational ? null : "/logo.png");
+  const companyInitials = theme.isNational ? "NT" : "ET";
   const [whatsAppNotice, setWhatsAppNotice] = useState<{
     quoteNumber: string;
     customerName: string;
@@ -391,7 +410,6 @@ export function QuotationViewClient({
             </div>
             <p className="text-xs text-[#73786D]">
               {quotation.customerName || quotation.customer?.name || "Direct Customer"}
-              {quotation.siteName ? ` • ${quotation.siteName}` : ""}
             </p>
           </div>
         </div>
@@ -436,7 +454,8 @@ export function QuotationViewClient({
 
           <a
             href={`/api/quotations/${quotation.id}/pdf`}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#5D7043] text-white text-xs font-bold hover:bg-[#465633]"
+            style={{ backgroundColor: theme.primary }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-bold hover:opacity-90 transition-opacity"
           >
             <FileDown className="w-3.5 h-3.5" /> Download PDF
           </a>
@@ -466,8 +485,13 @@ export function QuotationViewClient({
             <Link
               key={r.id}
               href={`/quotations/${r.id}`}
+              style={
+                r.id === quotation.id
+                  ? { backgroundColor: theme.primary, color: "#FFFFFF" }
+                  : undefined
+              }
               className={`px-2.5 py-1 rounded-md font-mono font-semibold ${r.id === quotation.id
-                  ? "bg-[#5D7043] text-white"
+                  ? ""
                   : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                 }`}
             >
@@ -478,61 +502,92 @@ export function QuotationViewClient({
       )}
 
       {/* Printable Technical Quotation Document */}
-      <div className="bg-white rounded-xl border border-[#E2E5DC] shadow-sm overflow-hidden">
+      <div
+        className="bg-white rounded-xl border shadow-sm overflow-hidden"
+        style={{ borderColor: theme.border }}
+      >
+        {theme.isNational && (
+          <div className="h-1 w-full" style={{ backgroundColor: theme.accent }} />
+        )}
         {/* Document Header */}
-        <div className="bg-[#465633] text-[#E9EDE3] p-6 flex flex-col sm:flex-row justify-between gap-4">
+        <div
+          className="p-6 flex flex-col sm:flex-row justify-between gap-4"
+          style={{ backgroundColor: theme.headerBg, color: theme.headerText }}
+        >
           <div className="flex items-start gap-4">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={company.logoUrl || "/logo.png"}
-              alt={company.companyName}
-              className="w-12 h-12 rounded-xl object-contain border border-[#5D7043]/50 bg-white/5 shrink-0"
-            />
+            {displayLogoUrl ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={displayLogoUrl}
+                alt={displayCompanyName}
+                className="w-12 h-12 rounded-xl object-contain bg-white/95 p-0.5 shrink-0"
+                style={{ border: `1px solid ${theme.accent}` }}
+              />
+            ) : (
+              <div
+                className="w-12 h-12 rounded-xl flex items-center justify-center font-bold text-base shrink-0"
+                style={{
+                  backgroundColor: theme.primaryDark,
+                  color: "#FFFFFF",
+                  border: `1.5px solid ${theme.accent}`,
+                }}
+              >
+                {companyInitials}
+              </div>
+            )}
             <div>
-              <h2 className="text-xl font-bold tracking-tight text-[#E9EDE3]">
-                {company.companyName}
+              <h2 className="text-xl font-bold tracking-tight" style={{ color: theme.headerText }}>
+                {displayCompanyName}
               </h2>
-              <p className="text-xs text-[#E9EDE3]">{company.tagline}</p>
-              <p className="text-xs text-[#E9EDE3]/90 mt-1">
-                {company.phone} • {company.email} • {company.website}
+              <p className="text-xs" style={{ color: theme.headerSubtleText }}>
+                {company.tagline}
               </p>
-              <p className="text-[11px] text-[#E9EDE3]">
-                GSTIN: {company.gstNumber} | {company.address}
+              <p className="text-xs mt-1" style={{ color: theme.headerSubtleText }}>
+                {[company.phone, company.email, company.website].filter(Boolean).join(" • ")}
+              </p>
+              <p className="text-[11px]" style={{ color: theme.headerSubtleText }}>
+                GSTIN: {company.gstNumber} | {displayCompanyAddress}
               </p>
             </div>
           </div>
 
           <div className="sm:text-right">
-            <div className="text-[11px] font-bold text-[#E9EDE3] uppercase tracking-widest">
+            <div
+              className="text-[11px] font-bold uppercase tracking-widest"
+              style={{ color: theme.headerSubtleText }}
+            >
               Technical Quotation
             </div>
-            <div className="text-xl font-mono font-bold mt-0.5 text-[#E9EDE3]">
+            <div className="text-xl font-mono font-bold mt-0.5" style={{ color: theme.headerText }}>
               {quotation.quotationNumber}
             </div>
-            <div className="text-xs text-[#E9EDE3] mt-1">
+            <div className="text-xs mt-1" style={{ color: theme.headerSubtleText }}>
               Date: {formatDate(quotation.quotationDate)}
             </div>
-            <div className="text-xs text-[#E9EDE3]">
+            <div className="text-xs" style={{ color: theme.headerSubtleText }}>
               Ref: {quotation.referenceNumber || "-"}
             </div>
           </div>
         </div>
 
         {/* Customer & Project Strip */}
-        <div className="grid grid-cols-1 md:grid-cols-2 border-b border-[#E2E5DC] bg-slate-50 text-xs">
-          <div className="p-4 border-b md:border-b-0 md:border-r border-[#E2E5DC]">
+        <div
+          className="grid grid-cols-1 md:grid-cols-2 border-b text-xs"
+          style={{ borderColor: theme.border, backgroundColor: theme.softBg }}
+        >
+          <div
+            className="p-4 border-b md:border-b-0 md:border-r"
+            style={{ borderColor: theme.border }}
+          >
             <div className="flex items-center justify-between mb-1">
-              <div className="font-bold text-[#5D7043] uppercase">
+              <div className="font-bold uppercase" style={{ color: theme.primary }}>
                 Customer Details
               </div>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                  quotation.companyBrand === "NATIONAL"
-                    ? "bg-[#1E3A5F]/10 text-[#1E3A5F]"
-                    : "bg-[#5D7043]/15 text-[#465633]"
-                }`}
+                className="px-2 py-0.5 rounded-full text-[10px] font-bold"
+                style={{ backgroundColor: theme.badgeBg, color: theme.badgeText }}
               >
-                {quotation.companyBrand === "NATIONAL" ? "National" : "EliteTrading"}
+                {theme.isNational ? "National" : "EliteTrading"}
               </span>
             </div>
             <div className="font-bold text-sm text-[#252820]">
@@ -543,11 +598,6 @@ export function QuotationViewClient({
                 Phone: {quotation.customerPhone || quotation.customer?.mobile}
               </div>
             )}
-            {(quotation.customerEmail || quotation.customer?.email) && (
-              <div className="text-slate-600 mt-0.5">
-                Email: {quotation.customerEmail || quotation.customer?.email}
-              </div>
-            )}
             {(quotation.customerAddress || quotation.customer?.billingAddress) && (
               <div className="text-[#73786D] mt-0.5">
                 {quotation.customerAddress || quotation.customer?.billingAddress}
@@ -555,14 +605,8 @@ export function QuotationViewClient({
             )}
           </div>
           <div className="p-4">
-            <div className="font-bold text-[#5D7043] uppercase mb-1">
-              Project &amp; Site Details
-            </div>
-            <div className="font-bold text-sm text-[#252820]">
-              {quotation.siteName || "Site"}
-            </div>
-            <div className="text-slate-600 mt-0.5">
-              Site: {quotation.siteLocation}
+            <div className="font-bold uppercase mb-1" style={{ color: theme.primary }}>
+              Site Contact &amp; Quotation Details
             </div>
             {(quotation.siteContactPerson || quotation.siteContactNumber) && (
               <div className="text-slate-600 mt-0.5">
@@ -573,6 +617,19 @@ export function QuotationViewClient({
             <div className="text-[#73786D] mt-0.5">
               Salesperson: {quotation.salesperson || "-"}
             </div>
+            {(quotation.profileColour || quotation.components.find((c) => c.profileColour)?.profileColour) && (
+              <div className="text-slate-600 mt-0.5">
+                Profile Colour:{" "}
+                <span className="font-semibold text-[#252820]">
+                  {quotation.profileColour || quotation.components.find((c) => c.profileColour)?.profileColour}
+                </span>
+              </div>
+            )}
+            {quotation.remarks && (
+              <div className="text-[#73786D] mt-0.5">
+                Remarks: {quotation.remarks}
+              </div>
+            )}
           </div>
         </div>
 
@@ -590,7 +647,7 @@ export function QuotationViewClient({
               : null;
 
             const specRows: Array<[string, string, boolean?]> = [
-              ["Code / Name", `${comp.code} – ${comp.name}`, true],
+              ["Product Name", comp.name, true],
               ["Size (W × H)", `${comp.widthMm} mm × ${comp.heightMm} mm`],
             ];
 
@@ -603,7 +660,6 @@ export function QuotationViewClient({
             }
 
             specRows.push(
-              ["Brand", comp.brandName || "-"],
               ["Profile System", comp.profileSystem || "-"],
               ["Glass", comp.glassType || "-"],
               ["Sq.Ft. per Window", `${formatNumber(comp.sqFtPerUnit)} Sq.Ft.`],
@@ -633,7 +689,6 @@ export function QuotationViewClient({
             }
 
             if (comp.showUpvcFields) {
-              if (comp.profileColour) specRows.push(["Profile Colour", comp.profileColour]);
               if (comp.meshType) specRows.push(["Mesh Type", comp.meshType]);
               if (comp.track) specRows.push(["Track", comp.track]);
               if (comp.trackRi) specRows.push(["Track RI", comp.trackRi]);
@@ -642,7 +697,6 @@ export function QuotationViewClient({
               if (comp.flymeshSash) specRows.push(["Flymesh Sash", comp.flymeshSash]);
               if (comp.mullionRi) specRows.push(["Mullion RI", comp.mullionRi]);
             } else {
-              if (comp.profileColour) specRows.push(["Finish / Colour", comp.profileColour]);
               if (comp.meshType) specRows.push(["Mesh Type", comp.meshType]);
             }
 
@@ -657,26 +711,37 @@ export function QuotationViewClient({
             return (
               <div
                 key={comp.id}
-                className="print-break-inside-avoid border border-slate-300 rounded-lg overflow-hidden"
+                className="print-break-inside-avoid border rounded-lg overflow-hidden"
+                style={{ borderColor: theme.border }}
               >
-                <div className="bg-slate-100 border-b border-slate-300 px-4 py-2 flex items-center justify-between">
-                  <span className="font-bold text-sm text-[#5D7043]">
-                    #{idx + 1} &nbsp; {comp.code} — {comp.name}
+                <div
+                  className="border-b px-4 py-2 flex items-center justify-between"
+                  style={{ backgroundColor: theme.bandBg, borderColor: theme.border }}
+                >
+                  <span className="font-bold text-sm" style={{ color: theme.primary }}>
+                    #{idx + 1} &nbsp; {comp.name}
                   </span>
-                  <span className="text-xs font-bold text-blue-700 uppercase">
+                  <span
+                    className="text-xs font-bold uppercase"
+                    style={{ color: theme.locationText }}
+                  >
                     {comp.location || comp.categoryName}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-12">
                   {/* Left Drawing */}
-                  <div className="md:col-span-5 p-4 border-b md:border-b-0 md:border-r border-[#E2E5DC] flex items-center justify-center bg-white">
-                    <TechnicalDrawingSvg
+                  <div
+                    className="md:col-span-5 p-4 border-b md:border-b-0 md:border-r bg-slate-50/40"
+                    style={{ borderColor: theme.border }}
+                  >
+                    <QuotationCadViewer
                       widthMm={comp.widthMm}
                       heightMm={comp.heightMm}
                       drawingType={comp.drawingType}
                       drawingConfigJson={comp.drawingConfigJson}
                       customImageUrl={comp.customImageUrl}
+                      profileColour={quotation.profileColour || comp.profileColour || null}
                       location={comp.location}
                       code={comp.code}
                     />
@@ -687,8 +752,13 @@ export function QuotationViewClient({
                     {specRows.map(([label, val, highlight], rIdx) => (
                       <div
                         key={rIdx}
+                        style={
+                          highlight
+                            ? { backgroundColor: theme.highlightBg, color: theme.primary }
+                            : undefined
+                        }
                         className={`grid grid-cols-12 px-3 py-1.5 ${highlight
-                            ? "bg-blue-50/80 font-bold text-[#5D7043]"
+                            ? "font-bold"
                             : rIdx % 2 === 1
                               ? "bg-slate-50/70"
                               : "bg-white"
@@ -708,17 +778,26 @@ export function QuotationViewClient({
 
           {/* Quote Total Summary */}
           <div className="print-break-inside-avoid pt-4 grid grid-cols-1 md:grid-cols-12 gap-6">
-            <div className="md:col-span-7 bg-slate-50 border border-[#E2E5DC] rounded-lg p-4 text-xs space-y-2">
-              <div className="font-bold text-[#5D7043] uppercase">
+            <div
+              className="md:col-span-7 border rounded-lg p-4 text-xs space-y-2"
+              style={{ backgroundColor: theme.softBg, borderColor: theme.border }}
+            >
+              <div className="font-bold uppercase" style={{ color: theme.primary }}>
                 Terms &amp; Conditions
               </div>
               <div className="whitespace-pre-line text-slate-600 leading-relaxed">
-                {quotation.termsText || "Standard EliteTrading terms apply."}
+                {quotation.termsText || `Standard ${displayCompanyName} terms apply.`}
               </div>
             </div>
 
-            <div className="md:col-span-5 border border-slate-300 rounded-lg overflow-hidden">
-              <div className="bg-[#5D7043] text-white px-4 py-2 text-xs font-bold uppercase tracking-wider">
+            <div
+              className="md:col-span-5 border rounded-lg overflow-hidden"
+              style={{ borderColor: theme.border }}
+            >
+              <div
+                className="text-white px-4 py-2 text-xs font-bold uppercase tracking-wider"
+                style={{ backgroundColor: theme.primary }}
+              >
                 Quote Total
               </div>
               <div className="divide-y divide-slate-200 text-xs">
@@ -772,20 +851,35 @@ export function QuotationViewClient({
                   </span>
                   <span className="font-semibold">{formatINR(quotation.gstAmount)}</span>
                 </div>
-                <div className="px-4 py-3 bg-[#5D7043] text-white flex justify-between items-center text-sm font-bold">
+                <div
+                  className="px-4 py-3 text-white flex justify-between items-center text-sm font-bold"
+                  style={{ backgroundColor: theme.primary }}
+                >
                   <span>GRAND TOTAL</span>
-                  <span className="text-amber-400">
+                  <span style={{ color: theme.grandTotalAccentText }}>
                     {formatINR(quotation.grandTotal)}
                   </span>
                 </div>
 
                 {quotation.totalPurchaseCost !== undefined && (
-                  <div className="bg-[#F6F7F3] border-t border-[#E2E5DC] p-4 print:hidden">
-                    <div className="flex items-center justify-between mb-2 pb-2 border-b border-[#E2E5DC]">
-                      <span className="text-xs font-bold text-[#5D7043] uppercase tracking-wider">
+                  <div
+                    className="border-t p-4 print:hidden"
+                    style={{ backgroundColor: theme.softBg, borderColor: theme.border }}
+                  >
+                    <div
+                      className="flex items-center justify-between mb-2 pb-2 border-b"
+                      style={{ borderColor: theme.border }}
+                    >
+                      <span
+                        className="text-xs font-bold uppercase tracking-wider"
+                        style={{ color: theme.primary }}
+                      >
                         Internal Financial Summary
                       </span>
-                      <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-[#5D7043]/15 text-[#465633] uppercase">
+                      <span
+                        className="text-[9px] font-bold px-2 py-0.5 rounded uppercase"
+                        style={{ backgroundColor: theme.badgeBg, color: theme.badgeText }}
+                      >
                         CONFIDENTIAL
                       </span>
                     </div>

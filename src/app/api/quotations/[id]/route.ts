@@ -224,6 +224,12 @@ export async function PATCH(
           status: body.status ?? existing.status,
           gstPercent:
             body.gstPercent !== undefined ? Number(body.gstPercent) : existing.gstPercent,
+          profileColour:
+            body.profileColour !== undefined
+              ? body.profileColour
+                ? String(body.profileColour).trim()
+                : null
+              : existing.profileColour,
           taxTreatment: body.taxTreatment || existing.taxTreatment,
           discountType: body.discountType || existing.discountType,
           discountValue:

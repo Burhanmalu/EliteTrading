@@ -7,6 +7,8 @@ import { getCompanyProfileByBrand } from "@/lib/company-profiles";
 import { ErpShell } from "@/components/ErpShell";
 import { QuotationViewClient } from "@/components/QuotationViewClient";
 
+export const dynamic = "force-dynamic";
+
 export default async function QuotationDetailPage({
   params,
 }: {

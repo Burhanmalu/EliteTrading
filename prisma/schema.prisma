@@ -140,6 +140,11 @@ model Product {
   brand              Brand?                 @relation(fields: [brandId], references: [id])
   drawingType        String                 @default("SLIDING_3_TRACK") // SVG template key
   defaultPanelsJson  String                 @default("[]") // JSON array of panel configs
+  designMode         String                 @default("MANUAL") // MANUAL | UPLOAD
+  cadFileUrl         String?
+  cadFileName        String?
+  cadFileFormat      String? // DWG, DXF, SVG, PDF, PNG, JPG
+  cadFileSize        Int?
   defaultWidthMm     Int                    @default(1800)
   defaultHeightMm    Int                    @default(1500)
   defaultRatePerSqFt Float                  @default(550)
@@ -246,6 +251,7 @@ model Quotation {
   validUntil           DateTime?
   referenceNumber      String?
   salesperson          String?
+  profileColour        String?
   remarks              String?
   status               String               @default("Draft") // Draft, Sent, Approved, Rejected, Revision Requested, Expired
   // Approval records

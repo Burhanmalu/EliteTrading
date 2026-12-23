@@ -1,12 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   DrawingConfig,
   DrawingPanelConfig,
   computeVentilationFanMetrics,
   getProductFrameDepthMm,
+  inferPanelMaterial,
+  isFreeformLayout,
   parseDrawingConfig,
+  resolveProfileColors,
+  validatePanelLayout,
 } from "@/lib/drawing-types";
 
 interface TechnicalDrawingSvgProps {
@@ -17,6 +21,11 @@ interface TechnicalDrawingSvgProps {
   defaultPanelsJson?: string | null;
   drawingConfig?: DrawingConfig | null;
   customImageUrl?: string | null;
+  backgroundCadUrl?: string | null;
+  backgroundCadFormat?: string | null;
+  showOverlay?: boolean;
+  showValidationErrors?: boolean;
+  profileColour?: string | null;
   location?: string;
   code?: string;
   compact?: boolean;
@@ -31,12 +40,99 @@ export function TechnicalDrawingSvg({
   defaultPanelsJson,
   drawingConfig,
   customImageUrl,
+  backgroundCadUrl,
+  backgroundCadFormat,
+  showOverlay = true,
+  showValidationErrors = false,
+  profileColour,
   location,
   code,
   compact = false,
   className = "",
 }: TechnicalDrawingSvgProps) {
   const [activeViewTab, setActiveViewTab] = useState<"ALL" | "FRONT" | "TOP">("ALL");
+  const [bgDxfState, setBgDxfState] = useState<{ url: string; data: { viewBox: string; paths: string[]; circles: Array<{ cx: number; cy: number; r: number }> } | null } | null>(null);
+
+  const bgFmt = (
+    backgroundCadFormat ||
+    (backgroundCadUrl || "").split("?")[0].split(".").pop() ||
+    ""
+  ).toUpperCase();
+
+  const bgDxf = backgroundCadUrl && bgFmt === "DXF" && bgDxfState?.url === backgroundCadUrl ? bgDxfState.data : null;
+
+  useEffect(() => {
+    if (!backgroundCadUrl || bgFmt !== "DXF") return;
+    let cancelled = false;
+    fetch(backgroundCadUrl)
+      .then((r) => r.text())
+      .then((txt) => {
+        const lines = txt.split(/\r?\n/);
+        const paths: string[] = [];
+        const circles: Array<{ cx: number; cy: number; r: number }> = [];
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        const track = (x: number, y: number) => {
+          if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+        };
+        let inEntities = false;
+        let i = 0;
+        while (i + 1 < lines.length) {
+          const c = lines[i].trim();
+          const v = lines[i + 1].trim();
+          i += 2;
+          if (c === "2" && v === "ENTITIES") { inEntities = true; continue; }
+          if (c === "0" && v === "ENDSEC" && inEntities) break;
+          if (!inEntities) continue;
+          if (c === "0" && v === "LINE") {
+            let x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+            while (i + 1 < lines.length && lines[i].trim() !== "0") {
+              const lc = lines[i].trim();
+              const lv = parseFloat(lines[i + 1].trim());
+              i += 2;
+              if (lc === "10") x1 = lv;
+              else if (lc === "20") y1 = lv;
+              else if (lc === "11") x2 = lv;
+              else if (lc === "21") y2 = lv;
+            }
+            track(x1, -y1); track(x2, -y2);
+            paths.push(`M ${x1} ${-y1} L ${x2} ${-y2}`);
+          } else if (c === "0" && v === "CIRCLE") {
+            let cx = 0, cy = 0, r = 0;
+            while (i + 1 < lines.length && lines[i].trim() !== "0") {
+              const cc = lines[i].trim();
+              const cv = parseFloat(lines[i + 1].trim());
+              i += 2;
+              if (cc === "10") cx = cv;
+              else if (cc === "20") cy = cv;
+              else if (cc === "40") r = cv;
+            }
+            if (r > 0) {
+              track(cx - r, -cy - r); track(cx + r, -cy + r);
+              circles.push({ cx, cy: -cy, r });
+            }
+          }
+        }
+        if (cancelled) return;
+        if ((paths.length > 0 || circles.length > 0) && Number.isFinite(minX)) {
+          const w = Math.max(1, maxX - minX);
+          const h = Math.max(1, maxY - minY);
+          const pad = Math.max(w, h) * 0.05;
+          setBgDxfState({ url: backgroundCadUrl, data: { viewBox: `${minX - pad} ${minY - pad} ${w + pad * 2} ${h + pad * 2}`, paths, circles } });
+        } else {
+          setBgDxfState({ url: backgroundCadUrl, data: null });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setBgDxfState({ url: backgroundCadUrl, data: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [backgroundCadUrl, bgFmt]);
 
   const safeW = Math.max(100, Number(widthMm) || 1800);
   const safeH = Math.max(100, Number(heightMm) || 1500);
@@ -65,6 +161,8 @@ export function TechnicalDrawingSvg({
     );
   }
 
+  const freeform = isFreeformLayout(config);
+
   const supportsTopView =
     !compact &&
     (drawingType.includes("TRACK") ||
@@ -74,7 +172,7 @@ export function TechnicalDrawingSvg({
       drawingType.includes("FIXED") ||
       drawingType.includes("FRENCH") ||
       drawingType.includes("PARTITION") ||
-      Boolean(config.trackCount && config.trackCount > 1));
+      Boolean(config.trackCount && config.trackCount >= 1));
 
   const hasTopView = supportsTopView && activeViewTab !== "FRONT";
 
@@ -123,19 +221,38 @@ export function TechnicalDrawingSvg({
   // Compute panel rects
   const panels = config.panels || [];
   const totalRatio = panels.reduce((acc, p) => acc + (p.widthRatio || 1), 0) || 1;
+  const freeformValidation = freeform ? validatePanelLayout(panels, safeW, safeH) : null;
 
   let cursorX = innerX;
-  const panelRects = panels.map((panel, idx) => {
-    const ratio = (panel.widthRatio || 1) / totalRatio;
-    const w = idx === panels.length - 1 ? innerX + innerW - cursorX : innerW * ratio;
-    const computedMm = panel.widthMm ?? Math.round(safeW * ratio);
-    const rect = { panel, x: cursorX, y: innerY, w, h: innerH, mm: computedMm };
-    cursorX += w;
-    return rect;
-  });
+  const panelRects = freeform
+    ? panels.map((panel) => {
+        const pxMm = Number(panel.xMm ?? 0);
+        const pyMm = Number(panel.yMm ?? 0);
+        const pwMm = Math.max(1, Number(panel.widthMm ?? 400));
+        const phMm = Math.max(1, Number(panel.heightMm ?? 400));
+        return {
+          panel,
+          x: innerX + (pxMm / safeW) * innerW,
+          y: innerY + (pyMm / safeH) * innerH,
+          w: (pwMm / safeW) * innerW,
+          h: (phMm / safeH) * innerH,
+          mm: Number(pwMm.toFixed(2)),
+          hMm: Number(phMm.toFixed(2)),
+        };
+      })
+    : panels.map((panel, idx) => {
+        const ratio = (panel.widthRatio || 1) / totalRatio;
+        const w = idx === panels.length - 1 ? innerX + innerW - cursorX : innerW * ratio;
+        const computedMm = Number((panel.widthMm ?? safeW * ratio).toFixed(2));
+        const rect = { panel, x: cursorX, y: innerY, w, h: innerH, mm: computedMm, hMm: safeH };
+        cursorX += w;
+        return rect;
+      });
 
-  const frameStroke = isMetal ? "#0f172a" : "#1e293b";
-  const frameFill = isMetal ? "#334155" : isFrameless ? "#f8fafc" : "#f1f5f9";
+  const resolvedColors = resolveProfileColors(profileColour, isMetal ? "METAL" : isFrameless ? "FRAMELESS" : "UPVC");
+  const frameFill = resolvedColors.frameFill;
+  const frameStroke = resolvedColors.frameStroke;
+  const sashFill = !profileColour?.trim() && isFrameless ? "transparent" : resolvedColors.sashFill;
 
   // If custom uploaded image is present, render proportional preview
   if (customImageUrl) {
@@ -243,13 +360,12 @@ export function TechnicalDrawingSvg({
             {!compact && panelRects.length > 1 && (
               <g>
                 {panelRects.map((pr, i) => {
+                  if (freeform && pr.w < 26) return null;
                   const dimY = startY - 10;
                   return (
                     <g key={pr.panel.id || i}>
                       <line x1={pr.x} y1={startY - 2} x2={pr.x} y2={dimY - 3} stroke="#94a3b8" strokeWidth="0.7" />
-                      {i === panelRects.length - 1 && (
-                        <line x1={pr.x + pr.w} y1={startY - 2} x2={pr.x + pr.w} y2={dimY - 3} stroke="#94a3b8" strokeWidth="0.7" />
-                      )}
+                      <line x1={pr.x + pr.w} y1={startY - 2} x2={pr.x + pr.w} y2={dimY - 3} stroke="#94a3b8" strokeWidth="0.7" />
                       <line x1={pr.x + 2} y1={dimY} x2={pr.x + pr.w - 2} y2={dimY} stroke="#64748b" strokeWidth="0.8" />
                       <text x={pr.x + pr.w / 2} y={dimY - 3} textAnchor="middle" fontSize="8" fontFamily="monospace" fill="#475569" fontWeight="600">
                         {pr.mm}
@@ -286,19 +402,81 @@ export function TechnicalDrawingSvg({
               <rect x={startX + drawW * 0.25 - 3} y={startY} width={6} height={drawH} fill="#334155" />
             )}
 
-            {/* Panels */}
-            {panelRects.map((pr, idx) => (
-              <PanelRenderer
-                key={pr.panel.id || idx}
-                rect={pr}
-                sashThickness={sashThickness}
-                isMetal={isMetal}
-                isFrameless={isFrameless}
-                compact={compact}
-                totalPanels={panelRects.length}
-                panelIdx={idx}
-              />
-            ))}
+            {/* Uploaded CAD Background Layer (when Upload Mode has a CAD file) */}
+            {backgroundCadUrl && (
+              <g>
+                <rect x={innerX} y={innerY} width={innerW} height={innerH} fill="#ffffff" />
+                {(bgFmt === "PNG" || bgFmt === "JPG" || bgFmt === "JPEG" || bgFmt === "SVG") && (
+                  <image
+                    href={backgroundCadUrl}
+                    x={innerX}
+                    y={innerY}
+                    width={innerW}
+                    height={innerH}
+                    preserveAspectRatio="xMidYMid meet"
+                  />
+                )}
+                {bgFmt === "PDF" && (
+                  <foreignObject x={innerX} y={innerY} width={innerW} height={innerH}>
+                    <iframe
+                      src={`${backgroundCadUrl}#page=1&toolbar=0&navpanes=0&scrollbar=0`}
+                      title="Uploaded PDF CAD"
+                      style={{ width: "100%", height: "100%", border: 0, pointerEvents: "none", background: "#fff" }}
+                    />
+                  </foreignObject>
+                )}
+                {bgFmt === "DXF" && bgDxf && (
+                  <svg x={innerX} y={innerY} width={innerW} height={innerH} viewBox={bgDxf.viewBox} preserveAspectRatio="xMidYMid meet">
+                    <g stroke="#0f172a" strokeWidth="0.6%" fill="none" vectorEffect="non-scaling-stroke">
+                      {bgDxf.paths.map((d, di) => (
+                        <path key={di} d={d} strokeWidth={1.1} />
+                      ))}
+                      {bgDxf.circles.map((c, ci) => (
+                        <circle key={`c-${ci}`} cx={c.cx} cy={c.cy} r={c.r} strokeWidth={1.1} />
+                      ))}
+                    </g>
+                  </svg>
+                )}
+                {bgFmt === "DWG" && (
+                  <g>
+                    <rect x={innerX + 4} y={innerY + 4} width={innerW - 8} height={innerH - 8} fill="#f8fafc" stroke="#cbd5e1" strokeDasharray="4,3" />
+                    <text x={innerX + innerW / 2} y={innerY + innerH / 2} textAnchor="middle" fontSize="9" fontWeight="700" fill="#5D7043">
+                      DWG BASE FILE ATTACHED
+                    </text>
+                  </g>
+                )}
+              </g>
+            )}
+
+            {/* Panels (Editable Overlay when backgroundCadUrl is present) */}
+            {showOverlay &&
+              panelRects.map((pr, idx) =>
+                freeform ? (
+                  <FreeformPanelRenderer
+                    key={pr.panel.id || idx}
+                    rect={pr}
+                    compact={compact}
+                    isInvalid={showValidationErrors && Boolean(freeformValidation?.invalidPanelIndices.includes(idx))}
+                    overlayMode={Boolean(backgroundCadUrl)}
+                    sashFill={sashFill}
+                    frameStroke={frameStroke}
+                  />
+                ) : (
+                  <PanelRenderer
+                    key={pr.panel.id || idx}
+                    rect={pr}
+                    sashThickness={sashThickness}
+                    isMetal={isMetal}
+                    isFrameless={isFrameless}
+                    compact={compact}
+                    totalPanels={panelRects.length}
+                    panelIdx={idx}
+                    overlayMode={Boolean(backgroundCadUrl)}
+                    sashFill={sashFill}
+                    frameStroke={frameStroke}
+                  />
+                )
+              )}
 
             {/* Total Width Dimension (Bottom) */}
             <g>
@@ -432,7 +610,11 @@ export function TechnicalDrawingSvg({
               {/* Sashes on Tracks */}
               {panels.map((p, pIdx) => {
                 const ratio = (p.widthRatio || 1) / totalRatio;
-                const pw = pIdx === panels.length - 1 ? startX + drawW - 3 - tCursorX : (drawW - 6) * ratio;
+                const pw = freeform
+                  ? ((p.widthMm || 400) / safeW) * (drawW - 6)
+                  : pIdx === panels.length - 1
+                  ? startX + drawW - 3 - tCursorX
+                  : (drawW - 6) * ratio;
                 const assignedTrack =
                   trackCount === 4
                     ? (pIdx % 4) + 1
@@ -443,8 +625,10 @@ export function TechnicalDrawingSvg({
                     : 1;
                 const ty = topBoxY + assignedTrack * topTrackSpacing;
                 const isMesh = p.kind === "SLIDE_MESH";
-                const curX = tCursorX;
-                tCursorX += pw;
+                const curX = freeform
+                  ? startX + 3 + ((p.xMm || 0) / safeW) * (drawW - 6)
+                  : tCursorX;
+                if (!freeform) tCursorX += pw;
 
                 return (
                   <g key={p.id || pIdx}>
@@ -503,6 +687,566 @@ export function TechnicalDrawingSvg({
   );
 }
 
+function PanelPatternRenderer({
+  panel,
+  gx,
+  gy,
+  gw,
+  gh,
+  compact,
+  totalPanels,
+  panelIdx,
+}: {
+  panel: DrawingPanelConfig;
+  gx: number;
+  gy: number;
+  gw: number;
+  gh: number;
+  compact: boolean;
+  totalPanels: number;
+  panelIdx: number;
+}) {
+  const cx = gx + gw / 2;
+  const cy = gy + gh / 2;
+
+  if (panel.pattern === "STEPPED_DIAGONAL_L" || panel.pattern === "STEPPED_DIAGONAL_R") {
+    return (
+      <g>
+        <g stroke="#1e293b" strokeWidth={compact ? 1.1 : 1.7}>
+          {[1, 2, 3].map((ci) => {
+            const vx = gx + (ci * gw) / 4;
+            return <line key={`sv-${ci}`} x1={vx} y1={gy} x2={vx} y2={gy + gh} />;
+          })}
+          {Array.from({ length: 4 }).map((_, colIdx) => {
+            const cx1 = gx + (colIdx * gw) / 4;
+            const cx2 = gx + ((colIdx + 1) * gw) / 4;
+            const isLeftPattern = panel.pattern === "STEPPED_DIAGONAL_L";
+            const slopeDown = isLeftPattern ? colIdx % 2 === 0 : colIdx % 2 === 1;
+            const steps = 5;
+            const stepH = gh / (steps + 0.5);
+            const staggerOffset = (colIdx % 2) * (stepH * 0.45);
+            return Array.from({ length: steps }).map((__, sIdx) => {
+              const yTop = gy + staggerOffset + sIdx * stepH + 2;
+              const yBot = yTop + stepH * 0.48;
+              if (yBot > gy + gh - 2) return null;
+              return slopeDown ? (
+                <line key={`sd-${colIdx}-${sIdx}`} x1={cx1} y1={yTop} x2={cx2} y2={yBot} />
+              ) : (
+                <line key={`sd-${colIdx}-${sIdx}`} x1={cx1} y1={yBot} x2={cx2} y2={yTop} />
+              );
+            });
+          })}
+        </g>
+        {totalPanels === 4 && panelIdx === 1 && (
+          <rect x={gx + gw - 5} y={cy - 8} width={3.5} height={16} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.6" />
+        )}
+        {totalPanels === 4 && panelIdx === 2 && (
+          <g>
+            <rect x={gx + 1.5} y={cy - 10} width={4} height={20} rx={1} fill="#0f172a" />
+            <circle cx={gx + 3.5} cy={cy + 4} r={1.2} fill="#f59e0b" />
+          </g>
+        )}
+      </g>
+    );
+  }
+
+  if (panel.pattern === "CNC_HOURGLASS") {
+    return (
+      <g stroke="#334155" strokeWidth={compact ? 0.7 : 1} fill="#94a3b8" fillOpacity={0.35}>
+        {Array.from({ length: 3 }).map((_, colIdx) => {
+          const colW = gw / 3;
+          const cxCol = gx + colIdx * colW + colW / 2;
+          const rowsCount = 10;
+          const rowH = gh / rowsCount;
+          return Array.from({ length: rowsCount }).map((__, rIdx) => {
+            const ry = gy + rIdx * rowH + rowH * 0.15;
+            const rh = rowH * 0.7;
+            const rx = colW * 0.34;
+            const waist = colW * 0.14;
+            const d = `M ${cxCol - rx} ${ry} L ${cxCol + rx} ${ry} L ${cxCol + waist} ${ry + rh / 2} L ${cxCol + rx} ${ry + rh} L ${cxCol - rx} ${ry + rh} L ${cxCol - waist} ${ry + rh / 2} Z`;
+            return <path key={`hg-${colIdx}-${rIdx}`} d={d} />;
+          });
+        })}
+      </g>
+    );
+  }
+
+  if (panel.pattern === "CHEVRON_WOOD") {
+    return (
+      <g stroke="#1e293b" strokeWidth={compact ? 1 : 1.5} fill="none">
+        <line x1={cx} y1={gy} x2={cx} y2={gy + gh} />
+        {Array.from({ length: 10 }).map((_, rIdx) => {
+          const rowH = gh / 10;
+          const yTop = gy + rIdx * rowH + 1.5;
+          const yMid = gy + rIdx * rowH + rowH / 2;
+          const yBot = gy + (rIdx + 1) * rowH - 1.5;
+          return (
+            <g key={`chv-${rIdx}`}>
+              <polyline points={`${gx + 2},${yTop} ${cx - 1.5},${yMid} ${gx + 2},${yBot}`} />
+              <polyline points={`${gx + gw - 2},${yTop} ${cx + 1.5},${yMid} ${gx + gw - 2},${yBot}`} />
+            </g>
+          );
+        })}
+      </g>
+    );
+  }
+
+  if (panel.pattern === "MESH_TOP_METAL_BOTTOM") {
+    return (
+      <g>
+        <rect x={gx} y={gy} width={gw} height={gh * 0.42} fill="#f8fafc" stroke="#334155" strokeWidth="0.8" />
+        <rect x={gx} y={gy} width={gw} height={gh * 0.42} fill={`url(#mesh-${compact ? "c" : "f"})`} />
+        <g stroke="#2b2e33" strokeWidth={compact ? 1.3 : 2}>
+          {Array.from({ length: 6 }).map((_, rIdx) => {
+            const ly = gy + ((rIdx + 1) * (gh * 0.42)) / 7;
+            return <line key={`mt-${rIdx}`} x1={gx} y1={ly} x2={gx + gw} y2={ly} />;
+          })}
+        </g>
+        <rect x={gx} y={gy + gh * 0.42} width={gw} height={gh * 0.08} fill="#334155" stroke="#0f172a" strokeWidth="0.8" />
+        <rect x={gx} y={gy + gh * 0.50} width={gw} height={gh * 0.50} fill="#475569" stroke="#1e293b" strokeWidth="0.9" />
+        <g stroke="#1e293b" strokeWidth={compact ? 0.9 : 1.3}>
+          {Array.from({ length: 7 }).map((_, rIdx) => {
+            const ly = gy + gh * 0.50 + ((rIdx + 1) * (gh * 0.50)) / 8;
+            return <line key={`mb-${rIdx}`} x1={gx + 2} y1={ly} x2={gx + gw - 2} y2={ly} />;
+          })}
+        </g>
+      </g>
+    );
+  }
+
+  if (
+    panel.pattern === "GEO_PARQUET_1" ||
+    panel.pattern === "GEO_PARQUET_2" ||
+    panel.pattern === "GEO_PARQUET_3"
+  ) {
+    const blocks: Record<string, Array<[string, string]>> = {
+      GEO_PARQUET_1: [
+        ["H", "V"],
+        ["V", "D2"],
+        ["H", "V"],
+        ["D1", "D2"],
+        ["H", "V"],
+        ["V", "D1"],
+      ],
+      GEO_PARQUET_2: [
+        ["D1", "V"],
+        ["H", "V"],
+        ["V", "D2"],
+        ["H", "V"],
+        ["D1", "V"],
+        ["H", "D1"],
+      ],
+      GEO_PARQUET_3: [
+        ["H", "V"],
+        ["D2", "D1"],
+        ["V", "H"],
+        ["D1", "V"],
+        ["H", "V"],
+        ["V", "D2"],
+      ],
+    };
+    const grid = blocks[panel.pattern] || blocks.GEO_PARQUET_1;
+    const bw = gw / 2;
+    const bh = gh / 6;
+    return (
+      <g>
+        <g stroke="#1e293b" strokeWidth={compact ? 0.9 : 1.3} fill="none">
+          <line x1={gx + bw} y1={gy} x2={gx + bw} y2={gy + gh} />
+          {grid.map((rowPair, rIdx) => {
+            const by = gy + rIdx * bh;
+            return (
+              <g key={`gp-${rIdx}`}>
+                {rIdx > 0 && <line x1={gx} y1={by} x2={gx + gw} y2={by} />}
+                {rowPair.map((kind, cIdx) => {
+                  const bx = gx + cIdx * bw;
+                  if (kind === "H") {
+                    return [1, 2, 3].map((k) => (
+                      <line key={`h-${k}`} x1={bx} y1={by + (k * bh) / 4} x2={bx + bw} y2={by + (k * bh) / 4} />
+                    ));
+                  }
+                  if (kind === "V") {
+                    return [1, 2].map((k) => (
+                      <line key={`v-${k}`} x1={bx + (k * bw) / 3} y1={by} x2={bx + (k * bw) / 3} y2={by + bh} />
+                    ));
+                  }
+                  if (kind === "D1") {
+                    return (
+                      <g key="d1">
+                        <line x1={bx} y1={by + bh * 0.5} x2={bx + bw * 0.5} y2={by} />
+                        <line x1={bx} y1={by + bh} x2={bx + bw} y2={by} />
+                        <line x1={bx + bw * 0.5} y1={by + bh} x2={bx + bw} y2={by + bh * 0.5} />
+                      </g>
+                    );
+                  }
+                  return (
+                    <g key="d2">
+                      <line x1={bx + bw * 0.5} y1={by} x2={bx + bw} y2={by + bh * 0.5} />
+                      <line x1={bx} y1={by} x2={bx + bw} y2={by + bh} />
+                      <line x1={bx} y1={by + bh * 0.5} x2={bx + bw * 0.5} y2={by + bh} />
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })}
+        </g>
+        {totalPanels === 3 && panelIdx === 1 && (
+          <g>
+            <rect x={gx + 1.5} y={cy - 10} width={4} height={20} rx={1} fill="#0f172a" />
+            <rect x={gx + 2} y={cy - 3} width={11} height={2.5} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+          </g>
+        )}
+      </g>
+    );
+  }
+
+  if (
+    panel.pattern === "CHEVRON_4P_OUTER_L" ||
+    panel.pattern === "CHEVRON_4P_INNER_L" ||
+    panel.pattern === "CHEVRON_4P_INNER_R" ||
+    panel.pattern === "CHEVRON_4P_OUTER_R"
+  ) {
+    return (
+      <g stroke="#1e293b" strokeWidth={compact ? 1 : 1.5} fill="none">
+        {[1, 2].map((ci) => (
+          <line key={`cv-${ci}`} x1={gx + (ci * gw) / 3} y1={gy} x2={gx + (ci * gw) / 3} y2={gy + gh} />
+        ))}
+        {Array.from({ length: 11 }).map((_, rIdx) => {
+          const rowH = gh / 11;
+          const yA = gy + rIdx * rowH + 2;
+          const yB = yA + rowH * 0.85;
+          if (yB > gy + gh - 2) return null;
+          const x1 = gx;
+          const x2 = gx + gw / 3;
+          const x3 = gx + (2 * gw) / 3;
+          const x4 = gx + gw;
+          if (panel.pattern === "CHEVRON_4P_OUTER_L") {
+            return (
+              <g key={`c4-${rIdx}`}>
+                <line x1={x1} y1={yB} x2={x3} y2={yA} />
+                <line x1={x3} y1={yA} x2={x4} y2={yB} />
+              </g>
+            );
+          }
+          if (panel.pattern === "CHEVRON_4P_OUTER_R") {
+            return (
+              <g key={`c4-${rIdx}`}>
+                <line x1={x1} y1={yB} x2={x2} y2={yA} />
+                <line x1={x2} y1={yA} x2={x4} y2={yB} />
+              </g>
+            );
+          }
+          if (panel.pattern === "CHEVRON_4P_INNER_L") {
+            return (
+              <g key={`c4-${rIdx}`}>
+                <line x1={x1} y1={yA} x2={x3} y2={yB} />
+                <line x1={x3} y1={yB} x2={x4} y2={yA} />
+              </g>
+            );
+          }
+          return (
+            <g key={`c4-${rIdx}`}>
+              <line x1={x1} y1={yB} x2={x2} y2={yA} />
+              <line x1={x2} y1={yB} x2={x4} y2={yA} />
+            </g>
+          );
+        })}
+      </g>
+    );
+  }
+
+  return null;
+}
+
+function FreeformPanelRenderer({
+  rect,
+  compact,
+  isInvalid,
+  overlayMode = false,
+  sashFill,
+  frameStroke,
+  totalPanels = 1,
+  panelIdx = 0,
+}: {
+  rect: {
+    panel: DrawingPanelConfig;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    mm: number;
+    hMm: number;
+  };
+  compact: boolean;
+  isInvalid: boolean;
+  overlayMode?: boolean;
+  sashFill?: string;
+  frameStroke?: string;
+  totalPanels?: number;
+  panelIdx?: number;
+}) {
+  const { panel, x, y, w, h, mm, hMm } = rect;
+  const material = inferPanelMaterial(panel);
+  const thicknessPx = Math.max(1.2, Math.min(5, ((panel.thicknessMm || 24) / 24) * (compact ? 1.8 : 2.8)));
+
+  let fill = "#e0f2fe";
+  let stroke = frameStroke || "#334155";
+  let textColor = "#0f172a";
+  if (material === "WOOD") {
+    fill = "#e6c79c";
+    stroke = "#7c4a1d";
+    textColor = "#4a2a0d";
+  } else if (material === "ALUMINIUM") {
+    fill = "#cbd5e1";
+    stroke = "#334155";
+    textColor = "#1e293b";
+  } else if (material === "MESH") {
+    fill = "#f8fafc";
+    stroke = "#475569";
+  } else if (material === "UPVC_PANEL") {
+    fill = "#f1f5f9";
+    stroke = "#475569";
+  } else if (material === "LOUVER") {
+    fill = "#e2e8f0";
+    stroke = "#334155";
+  }
+
+  const showLabels = w >= (compact ? 18 : 26) && h >= (compact ? 16 : 24);
+  const showDims = !compact && w >= 42 && h >= 32;
+
+  return (
+    <g>
+      <rect
+        x={x}
+        y={y}
+        width={Math.max(1, w)}
+        height={Math.max(1, h)}
+        fill={fill}
+        fillOpacity={overlayMode ? 0.22 : 1}
+        stroke={isInvalid ? "#dc2626" : stroke}
+        strokeWidth={isInvalid ? 1.8 : thicknessPx}
+        strokeDasharray={isInvalid ? "3,2" : undefined}
+      />
+
+      {/* Custom Architectural Pattern OR Grid Divisions (Rows x Cols) */}
+      {panel.pattern && panel.pattern !== "NONE" ? (
+        <PanelPatternRenderer
+          panel={panel}
+          gx={x + 2}
+          gy={y + 2}
+          gw={Math.max(4, w - 4)}
+          gh={Math.max(4, h - 4)}
+          compact={compact}
+          totalPanels={totalPanels}
+          panelIdx={panelIdx}
+        />
+      ) : (
+        ((panel.rows && panel.rows > 1) || (panel.cols && panel.cols > 1)) && (
+          <g stroke={stroke} strokeWidth={1.1} opacity={0.85}>
+            {Array.from({ length: Math.max(0, (panel.cols || 1) - 1) }).map((_, ci) => {
+              const lx = x + ((ci + 1) * w) / (panel.cols || 1);
+              return <line key={`fc-${ci}`} x1={lx} y1={y} x2={lx} y2={y + h} />;
+            })}
+            {Array.from({ length: Math.max(0, (panel.rows || 1) - 1) }).map((_, ri) => {
+              const ly = y + ((ri + 1) * h) / (panel.rows || 1);
+              return <line key={`fr-${ri}`} x1={x} y1={ly} x2={x + w} y2={ly} />;
+            })}
+          </g>
+        )
+      )}
+
+      {/* Door Sash Frame, Handles & Flush Bolts for Openable/French Door Panels */}
+      {(panel.kind === "OPENABLE_LEFT" || panel.kind === "OPENABLE_RIGHT" || panel.kind === "FRENCH_DOOR") &&
+        w > 18 &&
+        h > 30 && (
+          <g>
+            <rect
+              x={x + 3}
+              y={y + 3}
+              width={Math.max(2, w - 6)}
+              height={Math.max(2, h - 6)}
+              fill="none"
+              stroke={sashFill && sashFill !== "transparent" && sashFill !== "#ffffff" ? sashFill : (frameStroke || "#1e293b")}
+              strokeWidth={compact ? 1.4 : 2}
+            />
+            {panel.kind === "OPENABLE_LEFT" ? (
+              <g>
+                <rect x={x + w - 7} y={y + h / 2 - 9} width={3.5} height={18} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.6" />
+                <rect x={x + w - 6} y={y + 7} width={2.5} height={7} rx={0.8} fill="#94a3b8" stroke="#0f172a" strokeWidth="0.4" />
+                <rect x={x + w - 6} y={y + h - 14} width={2.5} height={7} rx={0.8} fill="#94a3b8" stroke="#0f172a" strokeWidth="0.4" />
+              </g>
+            ) : (
+              <g>
+                <rect x={x + 3.5} y={y + h / 2 - 11} width={4} height={22} rx={1} fill="#0f172a" />
+                <rect x={x + 4} y={y + h / 2 - 3} width={10} height={2.5} rx={0.8} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+                <circle cx={x + 5.5} cy={y + h / 2 + 5} r={1.2} fill="#f59e0b" />
+                <rect x={x + 3.5} y={y + 7} width={2.5} height={7} rx={0.8} fill="#94a3b8" stroke="#0f172a" strokeWidth="0.4" />
+                <rect x={x + 3.5} y={y + h - 14} width={2.5} height={7} rx={0.8} fill="#94a3b8" stroke="#0f172a" strokeWidth="0.4" />
+              </g>
+            )}
+          </g>
+        )}
+
+      {/* Material visual texture */}
+      {material === "GLASS" && w > 14 && h > 14 && (
+        <g stroke="#bae6fd" strokeWidth="1" opacity="0.85">
+          <line x1={x + 4} y1={y + h - 4} x2={x + Math.min(w - 4, h - 4)} y2={y + 4} />
+          <line x1={x + 10} y1={y + h - 4} x2={x + Math.min(w - 4, h - 4) + 6} y2={y + 10} />
+        </g>
+      )}
+      {material === "WOOD" && w > 14 && h > 14 && (
+        <g stroke="#b8844c" strokeWidth="0.7" opacity="0.45">
+          <line x1={x + 3} y1={y + h * 0.25} x2={x + w - 3} y2={y + h * 0.25} />
+          <line x1={x + 3} y1={y + h * 0.5} x2={x + w - 3} y2={y + h * 0.5} />
+          <line x1={x + 3} y1={y + h * 0.75} x2={x + w - 3} y2={y + h * 0.75} />
+        </g>
+      )}
+      {material === "MESH" && (
+        <rect
+          x={x + 1}
+          y={y + 1}
+          width={Math.max(1, w - 2)}
+          height={Math.max(1, h - 2)}
+          fill={`url(#mesh-${compact ? "c" : "f"})`}
+        />
+      )}
+      {material === "LOUVER" && h > 16 && (
+        <g stroke="#64748b" strokeWidth="0.8" opacity="0.7">
+          {Array.from({ length: Math.max(2, Math.floor(h / 7)) }).map((_, li) => {
+            const ly = y + 4 + li * 7;
+            if (ly >= y + h - 3) return null;
+            return <line key={li} x1={x + 3} y1={ly} x2={x + w - 3} y2={ly} />;
+          })}
+        </g>
+      )}
+
+      {/* Internal Vertical Sections (if configured) */}
+      {Array.isArray(panel.sections) && panel.sections.length > 0 && (() => {
+        const totalSecH = panel.sections.reduce((s, sec) => s + (sec.heightMm || 0), 0) || hMm;
+        let secCursorY = y;
+        return (
+          <g>
+            {panel.sections.map((sec, sIdx) => {
+              const secH = Math.max(2, ((sec.heightMm || 100) / Math.max(hMm, totalSecH)) * h);
+              const sy = secCursorY;
+              secCursorY += secH;
+              const sFill =
+                sec.material === "WOOD"
+                  ? "#e6c79c"
+                  : sec.material === "ALUMINIUM"
+                  ? "#cbd5e1"
+                  : sec.material === "UPVC_PANEL"
+                  ? "#f1f5f9"
+                  : sec.material === "MESH"
+                  ? "#f8fafc"
+                  : sec.material === "LOUVER"
+                  ? "#e2e8f0"
+                  : "#e0f2fe";
+              const sStroke = sec.material === "WOOD" ? "#7c4a1d" : "#334155";
+              return (
+                <g key={sec.id || sIdx}>
+                  <rect
+                    x={x}
+                    y={sy}
+                    width={Math.max(1, w)}
+                    height={secH}
+                    fill={sFill}
+                    fillOpacity={overlayMode ? 0.22 : 1}
+                    stroke={sStroke}
+                    strokeWidth={1.1}
+                  />
+                  {sec.material === "MESH" && (
+                    <rect x={x + 1} y={sy + 1} width={Math.max(1, w - 2)} height={Math.max(1, secH - 2)} fill={`url(#mesh-${compact ? "c" : "f"})`} />
+                  )}
+                  {sec.material === "WOOD" && w > 14 && secH > 14 && (
+                    <g stroke="#b8844c" strokeWidth="0.6" opacity="0.45">
+                      <line x1={x + 3} y1={sy + secH * 0.35} x2={x + w - 3} y2={sy + secH * 0.35} />
+                      <line x1={x + 3} y1={sy + secH * 0.7} x2={x + w - 3} y2={sy + secH * 0.7} />
+                    </g>
+                  )}
+                  {((sec.rows && sec.rows > 1) || (sec.cols && sec.cols > 1)) && (
+                    <g stroke={sStroke} strokeWidth={0.9} opacity={0.8}>
+                      {Array.from({ length: Math.max(0, (sec.cols || 1) - 1) }).map((__, ci) => (
+                        <line key={`sc-${ci}`} x1={x + ((ci + 1) * w) / (sec.cols || 1)} y1={sy} x2={x + ((ci + 1) * w) / (sec.cols || 1)} y2={sy + secH} />
+                      ))}
+                      {Array.from({ length: Math.max(0, (sec.rows || 1) - 1) }).map((__, ri) => (
+                        <line key={`sr-${ri}`} x1={x} y1={sy + ((ri + 1) * secH) / (sec.rows || 1)} x2={x + w} y2={sy + ((ri + 1) * secH) / (sec.rows || 1)} />
+                      ))}
+                    </g>
+                  )}
+                  {!compact && w >= 36 && secH >= 20 && (
+                    <text x={x + w / 2} y={sy + secH / 2 + 3} textAnchor="middle" fontSize="6.5" fontFamily="monospace" fontWeight="700" fill="#1e293b">
+                      {sec.label ? `${sec.label} ` : ""}{mm}×{sec.heightMm}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </g>
+        );
+      })()}
+
+      {/* Sliding Direction Arrows */}
+      {panel.slideDirection && panel.slideDirection !== "NONE" && w > 24 && h > 20 && (
+        <g stroke="#0f172a" strokeWidth={compact ? 1.2 : 1.5}>
+          {panel.slideDirection === "RIGHT" && (
+            <line x1={x + w * 0.25} y1={y + h * 0.72} x2={x + w * 0.75} y2={y + h * 0.72} markerEnd="url(#slide-arrow)" />
+          )}
+          {panel.slideDirection === "LEFT" && (
+            <line x1={x + w * 0.75} y1={y + h * 0.72} x2={x + w * 0.25} y2={y + h * 0.72} markerEnd="url(#slide-arrow)" />
+          )}
+          {panel.slideDirection === "BOTH" && (
+            <>
+              <line x1={x + w * 0.45} y1={y + h * 0.72} x2={x + w * 0.2} y2={y + h * 0.72} markerEnd="url(#slide-arrow)" />
+              <line x1={x + w * 0.55} y1={y + h * 0.72} x2={x + w * 0.8} y2={y + h * 0.72} markerEnd="url(#slide-arrow)" />
+            </>
+          )}
+        </g>
+      )}
+
+      {/* Center Panel Label & Compact Dimensions (when no internal sections override the center) */}
+      {showLabels && !(Array.isArray(panel.sections) && panel.sections.length > 0) && (
+        <g>
+          <rect
+            x={x + w / 2 - (showDims ? 22 : 13)}
+            y={y + h / 2 - (showDims ? 11 : 7)}
+            width={showDims ? 44 : 26}
+            height={showDims ? 23 : 14}
+            rx={3}
+            fill="#ffffff"
+            fillOpacity={0.88}
+            stroke={isInvalid ? "#dc2626" : "#94a3b8"}
+            strokeWidth="0.6"
+          />
+          <text
+            x={x + w / 2}
+            y={y + h / 2 - (showDims ? 1 : -3)}
+            textAnchor="middle"
+            fontSize={compact ? "7" : "8.5"}
+            fontWeight="800"
+            fill={isInvalid ? "#b91c1c" : textColor}
+          >
+            {panel.label}
+          </text>
+          {showDims && (
+            <text
+              x={x + w / 2}
+              y={y + h / 2 + 9}
+              textAnchor="middle"
+              fontSize="6.5"
+              fontFamily="monospace"
+              fontWeight="600"
+              fill={isInvalid ? "#b91c1c" : "#334155"}
+            >
+              {mm}×{hMm}
+            </text>
+          )}
+        </g>
+      )}
+    </g>
+  );
+}
+
 function PanelRenderer({
   rect,
   sashThickness,
@@ -511,6 +1255,9 @@ function PanelRenderer({
   compact,
   totalPanels,
   panelIdx,
+  overlayMode = false,
+  sashFill,
+  frameStroke,
 }: {
   rect: {
     panel: DrawingPanelConfig;
@@ -525,6 +1272,9 @@ function PanelRenderer({
   compact: boolean;
   totalPanels: number;
   panelIdx: number;
+  overlayMode?: boolean;
+  sashFill?: string;
+  frameStroke?: string;
 }) {
   const { panel, x, y, w, h } = rect;
   const gx = x + sashThickness;
@@ -544,7 +1294,14 @@ function PanelRenderer({
   const isShowerDoor = panel.kind === "SHOWER_DOOR";
   const isCornerPost = panel.kind === "CORNER_POST";
 
-  const glassFill = isMesh ? "#f8fafc" : isFrameless ? "#f0fdf4" : "#e0f2fe";
+  const glassFill =
+    panel.material === "WOOD"
+      ? "#e6c79c"
+      : isMesh
+      ? "#f8fafc"
+      : isFrameless
+      ? "#f0fdf4"
+      : "#e0f2fe";
 
   if (isCornerPost) {
     return (
@@ -575,8 +1332,9 @@ function PanelRenderer({
         y={y}
         width={w}
         height={h}
-        fill={isMetal ? "#475569" : isFrameless ? "transparent" : "#ffffff"}
-        stroke={isFrameless ? "#64748b" : "#334155"}
+        fill={sashFill || (isMetal ? "#475569" : isFrameless ? "transparent" : "#ffffff")}
+        fillOpacity={overlayMode ? 0.12 : 1}
+        stroke={isFrameless ? "#64748b" : (frameStroke || "#334155")}
         strokeWidth={isFrameless ? 1 : 1.2}
       />
 
@@ -587,6 +1345,7 @@ function PanelRenderer({
         width={gw}
         height={gh}
         fill={glassFill}
+        fillOpacity={overlayMode ? 0.2 : 1}
         stroke="#64748b"
         strokeWidth="0.8"
       />
@@ -630,33 +1389,382 @@ function PanelRenderer({
         </g>
       )}
 
-      {/* French Door Muntin Grid & Handles */}
-      {isFrench && (
+      {/* Grid Divisions (French Door or any panel with rows/cols > 1) */}
+      {(panel.pattern === "STEPPED_DIAGONAL_L" || panel.pattern === "STEPPED_DIAGONAL_R") ? (
+        <g>
+          {/* 3 vertical bars creating 4 columns */}
+          <g stroke="#1e293b" strokeWidth={compact ? 1.1 : 1.7}>
+            {[1, 2, 3].map((ci) => {
+              const vx = gx + (ci * gw) / 4;
+              return <line key={`sv-${ci}`} x1={vx} y1={gy} x2={vx} y2={gy + gh} />;
+            })}
+            {/* 4-column staggered diagonal bars (5 tiers) */}
+            {Array.from({ length: 4 }).map((_, colIdx) => {
+              const cx1 = gx + (colIdx * gw) / 4;
+              const cx2 = gx + ((colIdx + 1) * gw) / 4;
+              const isLeftPattern = panel.pattern === "STEPPED_DIAGONAL_L";
+              const slopeDown = isLeftPattern ? colIdx % 2 === 0 : colIdx % 2 === 1;
+              const steps = 5;
+              const stepH = gh / (steps + 0.5);
+              const staggerOffset = (colIdx % 2) * (stepH * 0.45);
+              return Array.from({ length: steps }).map((__, sIdx) => {
+                const yTop = gy + staggerOffset + sIdx * stepH + 2;
+                const yBot = yTop + stepH * 0.48;
+                if (yBot > gy + gh - 2) return null;
+                return slopeDown ? (
+                  <line key={`sd-${colIdx}-${sIdx}`} x1={cx1} y1={yTop} x2={cx2} y2={yBot} />
+                ) : (
+                  <line key={`sd-${colIdx}-${sIdx}`} x1={cx1} y1={yBot} x2={cx2} y2={yTop} />
+                );
+              });
+            })}
+          </g>
+          {/* Center meeting-stile hardware for 4-panel French door */}
+          {totalPanels === 4 && panelIdx === 1 && (
+            <g>
+              <rect x={gx + gw - 5} y={cy - 8} width={3.5} height={16} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.6" />
+            </g>
+          )}
+          {totalPanels === 4 && panelIdx === 2 && (
+            <g>
+              <rect x={gx + 1.5} y={cy - 10} width={4} height={20} rx={1} fill="#0f172a" />
+              <circle cx={gx + 3.5} cy={cy + 4} r={1.2} fill="#f59e0b" />
+            </g>
+          )}
+        </g>
+      ) : panel.pattern === "CNC_HOURGLASS" ? (
+        <g>
+          <g stroke="#334155" strokeWidth={compact ? 0.7 : 1} fill="#94a3b8" fillOpacity={0.35}>
+            {Array.from({ length: 3 }).map((_, colIdx) => {
+              const colW = gw / 3;
+              const cxCol = gx + colIdx * colW + colW / 2;
+              const rowsCount = 10;
+              const rowH = gh / rowsCount;
+              return Array.from({ length: rowsCount }).map((__, rIdx) => {
+                const ry = gy + rIdx * rowH + rowH * 0.15;
+                const rh = rowH * 0.7;
+                const rx = colW * 0.34;
+                const waist = colW * 0.14;
+                const d = `M ${cxCol - rx} ${ry} L ${cxCol + rx} ${ry} L ${cxCol + waist} ${ry + rh / 2} L ${cxCol + rx} ${ry + rh} L ${cxCol - rx} ${ry + rh} L ${cxCol - waist} ${ry + rh / 2} Z`;
+                return <path key={`hg-${colIdx}-${rIdx}`} d={d} />;
+              });
+            })}
+          </g>
+          {totalPanels === 4 && panelIdx === 1 && (
+            <g>
+              <rect x={gx + gw - 5} y={cy - 8} width={3.5} height={16} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.6" />
+            </g>
+          )}
+          {totalPanels === 4 && panelIdx === 2 && (
+            <g>
+              <rect x={gx + 1.5} y={cy - 10} width={4} height={20} rx={1} fill="#0f172a" />
+              <circle cx={gx + 3.5} cy={cy + 4} r={1.2} fill="#f59e0b" />
+            </g>
+          )}
+        </g>
+      ) : panel.pattern === "CHEVRON_WOOD" ? (
+        <g>
+          {/* Center vertical bar + 10-tier chevron pattern */}
+          <g stroke="#1e293b" strokeWidth={compact ? 1 : 1.5} fill="none">
+            <line x1={cx} y1={gy} x2={cx} y2={gy + gh} />
+            {Array.from({ length: 10 }).map((_, rIdx) => {
+              const rowH = gh / 10;
+              const yTop = gy + rIdx * rowH + 1.5;
+              const yMid = gy + rIdx * rowH + rowH / 2;
+              const yBot = gy + (rIdx + 1) * rowH - 1.5;
+              return (
+                <g key={`chv-${rIdx}`}>
+                  <polyline points={`${gx + 2},${yTop} ${cx - 1.5},${yMid} ${gx + 2},${yBot}`} />
+                  <polyline points={`${gx + gw - 2},${yTop} ${cx + 1.5},${yMid} ${gx + gw - 2},${yBot}`} />
+                </g>
+              );
+            })}
+          </g>
+        </g>
+      ) : panel.pattern === "MESH_TOP_METAL_BOTTOM" ? (
+        <g>
+          {/* Top 42%: Perforated mesh + 6 horizontal bars */}
+          <rect
+            x={gx}
+            y={gy}
+            width={gw}
+            height={gh * 0.42}
+            fill="#f8fafc"
+            stroke="#334155"
+            strokeWidth="0.8"
+          />
+          <rect
+            x={gx}
+            y={gy}
+            width={gw}
+            height={gh * 0.42}
+            fill={`url(#mesh-${compact ? "c" : "f"})`}
+          />
+          <g stroke="#2b2e33" strokeWidth={compact ? 1.3 : 2}>
+            {Array.from({ length: 6 }).map((_, rIdx) => {
+              const ly = gy + ((rIdx + 1) * (gh * 0.42)) / 7;
+              return <line key={`mt-${rIdx}`} x1={gx} y1={ly} x2={gx + gw} y2={ly} />;
+            })}
+          </g>
+
+          {/* Center Solid Mid-Rail */}
+          <rect
+            x={gx}
+            y={gy + gh * 0.42}
+            width={gw}
+            height={gh * 0.08}
+            fill="#334155"
+            stroke="#0f172a"
+            strokeWidth="0.8"
+          />
+
+          {/* Bottom 50%: Solid dark metal panel with 8 horizontal grooves */}
+          <rect
+            x={gx}
+            y={gy + gh * 0.50}
+            width={gw}
+            height={gh * 0.50}
+            fill="#475569"
+            stroke="#1e293b"
+            strokeWidth="0.9"
+          />
+          <g stroke="#1e293b" strokeWidth={compact ? 0.9 : 1.3}>
+            {Array.from({ length: 7 }).map((_, rIdx) => {
+              const ly = gy + gh * 0.50 + ((rIdx + 1) * (gh * 0.50)) / 8;
+              return <line key={`mb-${rIdx}`} x1={gx + 2} y1={ly} x2={gx + gw - 2} y2={ly} />;
+            })}
+          </g>
+
+          {/* Center meeting-stile hardware at mid-rail + top/bottom flush bolts */}
+          {totalPanels === 2 && panelIdx === 0 && (
+            <g>
+              <rect x={gx + gw - 5} y={cy - 10} width={3} height={14} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+              <rect x={gx + gw - 5} y={gy + 6} width={3} height={9} rx={0.8} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+              <rect x={gx + gw - 5} y={gy + gh - 15} width={3} height={9} rx={0.8} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+            </g>
+          )}
+          {totalPanels === 2 && panelIdx === 1 && (
+            <g>
+              <rect x={gx + 1.5} y={cy - 12} width={4} height={24} rx={1} fill="#e2e8f0" stroke="#0f172a" strokeWidth="0.6" />
+              <rect x={gx + 2} y={cy - 6} width={11} height={2.8} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+              <circle cx={gx + 3.5} cy={cy + 5} r={1.3} fill="#f59e0b" />
+              <rect x={gx + 2} y={gy + gh * 0.72} width={3} height={14} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+              <rect x={gx + 2} y={gy + 6} width={3} height={9} rx={0.8} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+              <rect x={gx + 2} y={gy + gh - 15} width={3} height={9} rx={0.8} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+            </g>
+          )}
+        </g>
+      ) : panel.pattern === "GEO_PARQUET_1" ||
+        panel.pattern === "GEO_PARQUET_2" ||
+        panel.pattern === "GEO_PARQUET_3" ? (
+        <g>
+          {(() => {
+            const blocks: Record<string, Array<[string, string]>> = {
+              GEO_PARQUET_1: [
+                ["H", "V"],
+                ["V", "D2"],
+                ["H", "V"],
+                ["D1", "D2"],
+                ["H", "V"],
+                ["V", "D1"],
+              ],
+              GEO_PARQUET_2: [
+                ["D1", "V"],
+                ["H", "V"],
+                ["V", "D2"],
+                ["H", "V"],
+                ["D1", "V"],
+                ["H", "D1"],
+              ],
+              GEO_PARQUET_3: [
+                ["H", "V"],
+                ["D2", "D1"],
+                ["V", "H"],
+                ["D1", "V"],
+                ["H", "V"],
+                ["V", "D2"],
+              ],
+            };
+            const grid = blocks[panel.pattern!] || blocks.GEO_PARQUET_1;
+            const bw = gw / 2;
+            const bh = gh / 6;
+            return (
+              <g stroke="#1e293b" strokeWidth={compact ? 0.9 : 1.3} fill="none">
+                <line x1={gx + bw} y1={gy} x2={gx + bw} y2={gy + gh} />
+                {grid.map((rowPair, rIdx) => {
+                  const by = gy + rIdx * bh;
+                  return (
+                    <g key={`gp-${rIdx}`}>
+                      {rIdx > 0 && <line x1={gx} y1={by} x2={gx + gw} y2={by} />}
+                      {rowPair.map((kind, cIdx) => {
+                        const bx = gx + cIdx * bw;
+                        if (kind === "H") {
+                          return [1, 2, 3].map((k) => (
+                            <line key={`h-${k}`} x1={bx} y1={by + (k * bh) / 4} x2={bx + bw} y2={by + (k * bh) / 4} />
+                          ));
+                        }
+                        if (kind === "V") {
+                          return [1, 2].map((k) => (
+                            <line key={`v-${k}`} x1={bx + (k * bw) / 3} y1={by} x2={bx + (k * bw) / 3} y2={by + bh} />
+                          ));
+                        }
+                        if (kind === "D1") {
+                          return (
+                            <g key="d1">
+                              <line x1={bx} y1={by + bh * 0.5} x2={bx + bw * 0.5} y2={by} />
+                              <line x1={bx} y1={by + bh} x2={bx + bw} y2={by} />
+                              <line x1={bx + bw * 0.5} y1={by + bh} x2={bx + bw} y2={by + bh * 0.5} />
+                            </g>
+                          );
+                        }
+                        return (
+                          <g key="d2">
+                            <line x1={bx + bw * 0.5} y1={by} x2={bx + bw} y2={by + bh * 0.5} />
+                            <line x1={bx} y1={by} x2={bx + bw} y2={by + bh} />
+                            <line x1={bx} y1={by + bh * 0.5} x2={bx + bw * 0.5} y2={by + bh} />
+                          </g>
+                        );
+                      })}
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })()}
+          {totalPanels === 3 && panelIdx === 1 && (
+            <g>
+              <rect x={gx + 1.5} y={cy - 10} width={4} height={20} rx={1} fill="#0f172a" />
+              <rect x={gx + 2} y={cy - 3} width={11} height={2.5} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+            </g>
+          )}
+        </g>
+      ) : panel.pattern === "CHEVRON_4P_OUTER_L" ||
+        panel.pattern === "CHEVRON_4P_INNER_L" ||
+        panel.pattern === "CHEVRON_4P_INNER_R" ||
+        panel.pattern === "CHEVRON_4P_OUTER_R" ? (
+        <g>
+          <g stroke="#1e293b" strokeWidth={compact ? 1 : 1.5} fill="none">
+            {[1, 2].map((ci) => (
+              <line key={`cv-${ci}`} x1={gx + (ci * gw) / 3} y1={gy} x2={gx + (ci * gw) / 3} y2={gy + gh} />
+            ))}
+            {Array.from({ length: 11 }).map((_, rIdx) => {
+              const rowH = gh / 11;
+              const yA = gy + rIdx * rowH + 2;
+              const yB = yA + rowH * 0.85;
+              if (yB > gy + gh - 2) return null;
+              const x1 = gx;
+              const x2 = gx + gw / 3;
+              const x3 = gx + (2 * gw) / 3;
+              const x4 = gx + gw;
+              if (panel.pattern === "CHEVRON_4P_OUTER_L") {
+                return (
+                  <g key={`c4-${rIdx}`}>
+                    <line x1={x1} y1={yB} x2={x3} y2={yA} />
+                    <line x1={x3} y1={yA} x2={x4} y2={yB} />
+                  </g>
+                );
+              }
+              if (panel.pattern === "CHEVRON_4P_OUTER_R") {
+                return (
+                  <g key={`c4-${rIdx}`}>
+                    <line x1={x1} y1={yB} x2={x2} y2={yA} />
+                    <line x1={x2} y1={yA} x2={x4} y2={yB} />
+                  </g>
+                );
+              }
+              if (panel.pattern === "CHEVRON_4P_INNER_L") {
+                return (
+                  <g key={`c4-${rIdx}`}>
+                    <line x1={x1} y1={yA} x2={x3} y2={yB} />
+                    <line x1={x3} y1={yB} x2={x4} y2={yA} />
+                  </g>
+                );
+              }
+              return (
+                <g key={`c4-${rIdx}`}>
+                  <line x1={x1} y1={yB} x2={x2} y2={yA} />
+                  <line x1={x2} y1={yB} x2={x4} y2={yA} />
+                </g>
+              );
+            })}
+          </g>
+          {totalPanels === 4 && panelIdx === 1 && (
+            <g>
+              <rect x={gx + gw - 5} y={cy - 8} width={3.5} height={16} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.6" />
+            </g>
+          )}
+          {totalPanels === 4 && panelIdx === 2 && (
+            <g>
+              <rect x={gx + 1.5} y={cy - 10} width={4} height={20} rx={1} fill="#0f172a" />
+              <rect x={gx + 2} y={cy - 3} width={11} height={2.5} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+            </g>
+          )}
+        </g>
+      ) : (isFrench || (panel.rows && panel.rows > 1) || (panel.cols && panel.cols > 1)) && (
         <g>
           <g stroke="#1e293b" strokeWidth={compact ? 1.2 : 1.8}>
-            {Array.from({ length: (panel.rows || 4) - 1 }).map((_, r) => {
-              const ry = gy + ((r + 1) * gh) / (panel.rows || 4);
+            {Array.from({ length: Math.max(0, (panel.rows || (isFrench ? 4 : 1)) - 1) }).map((_, r) => {
+              const rowsCount = panel.rows || (isFrench ? 4 : 1);
+              const ry = gy + ((r + 1) * gh) / rowsCount;
               return <line key={`r-${r}`} x1={gx} y1={ry} x2={gx + gw} y2={ry} />;
             })}
-            {Array.from({ length: (panel.cols || 2) - 1 }).map((_, c) => {
-              const colX = gx + ((c + 1) * gw) / (panel.cols || 2);
+            {Array.from({ length: Math.max(0, (panel.cols || (isFrench ? 2 : 1)) - 1) }).map((_, c) => {
+              const colsCount = panel.cols || (isFrench ? 2 : 1);
+              const colX = gx + ((c + 1) * gw) / colsCount;
               return <line key={`c-${c}`} x1={colX} y1={gy} x2={colX} y2={gy + gh} />;
             })}
           </g>
-          {/* Dual or Single French Door Handle */}
-          {totalPanels === 2 && panelIdx === 0 && (
+          {isFrench && totalPanels === 2 && panelIdx === 0 && (
             <g>
               <rect x={gx + gw - 5} y={cy - 8} width={4} height={16} rx={1} fill="#0f172a" />
               <circle cx={gx + gw - 3} cy={cy + 3} r={1.2} fill="#f59e0b" />
             </g>
           )}
-          {totalPanels === 2 && panelIdx === 1 && (
+          {isFrench && totalPanels === 2 && panelIdx === 1 && (
             <g>
               <rect x={gx + 1} y={cy - 8} width={4} height={16} rx={1} fill="#0f172a" />
               <circle cx={gx + 3} cy={cy + 3} r={1.2} fill="#f59e0b" />
             </g>
           )}
-          {totalPanels === 1 && (
+          {isFrench && totalPanels === 6 && panelIdx === 0 && (
+            <g>
+              <rect x={gx + gw - 5.5} y={cy - 10} width={4} height={20} rx={1} fill="#0f172a" />
+              <rect x={gx + gw - 13} y={cy - 3} width={10} height={2.5} rx={0.8} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+              <circle cx={gx + gw - 3.5} cy={cy + 5} r={1.2} fill="#f59e0b" />
+            </g>
+          )}
+          {isFrench && totalPanels === 6 && panelIdx === 1 && (
+            <g>
+              <rect x={gx + 1.5} y={cy - 10} width={4} height={20} rx={1} fill="#0f172a" />
+              <rect x={gx + 2} y={cy - 3} width={10} height={2.5} rx={0.8} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+              <circle cx={gx + 3.5} cy={cy + 5} r={1.2} fill="#f59e0b" />
+            </g>
+          )}
+          {isFrench && totalPanels === 4 && panelIdx === 1 && (
+            <g>
+              <rect x={gx + gw - 5} y={cy - 8} width={3.5} height={16} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.6" />
+            </g>
+          )}
+          {isFrench && totalPanels === 4 && panelIdx === 2 && (
+            <g>
+              <rect x={gx + 1.5} y={cy - 10} width={4} height={20} rx={1} fill="#0f172a" />
+              <rect x={gx + 2} y={cy - 3} width={11} height={2.5} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+              <circle cx={gx + 3.5} cy={cy + 5} r={1.2} fill="#f59e0b" />
+            </g>
+          )}
+          {isFrench && totalPanels === 3 && panelIdx === 1 && (
+            <g>
+              <rect x={gx + gw - 5} y={cy - 8} width={3.5} height={16} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.6" />
+            </g>
+          )}
+          {isFrench && totalPanels === 3 && panelIdx === 2 && (
+            <g>
+              <rect x={gx + 1.5} y={cy - 10} width={4} height={20} rx={1} fill="#0f172a" />
+              <rect x={gx + 2} y={cy - 3} width={11} height={2.5} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
+              <circle cx={gx + 3.5} cy={cy + 5} r={1.2} fill="#f59e0b" />
+            </g>
+          )}
+          {isFrench && totalPanels === 1 && (
             <g>
               <rect x={gx + gw - 6} y={cy - 8} width={4} height={16} rx={1} fill="#0f172a" />
               <circle cx={gx + gw - 4} cy={cy + 3} r={1.2} fill="#f59e0b" />

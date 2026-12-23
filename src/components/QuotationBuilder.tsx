@@ -36,8 +36,14 @@ import {
   parseDrawingConfig,
   computeVentilationFanMetrics,
   isVentilationProduct,
+  isFreeformLayout,
+  scaleFreeformConfig,
+  convertAutoPanelsToFreeform,
+  validatePanelLayout,
+  distributePanelWidths,
 } from "@/lib/drawing-types";
-import { TechnicalDrawingSvg } from "./TechnicalDrawingSvg";
+import { QuotationCadViewer } from "./QuotationCadViewer";
+import { DrawingEditorModal } from "./DrawingEditorModal";
 import {
   ProductCatalogueModal,
   CatalogueCategory,
@@ -150,21 +156,10 @@ export function QuotationBuilder({
       ((initialQuotation?.customer as Record<string, unknown>)?.mobile as string) ||
       ""
   );
-  const [customerEmail, setCustomerEmail] = useState<string>(
-    (initialQuotation?.customerEmail as string) ||
-      ((initialQuotation?.customer as Record<string, unknown>)?.email as string) ||
-      ""
-  );
   const [customerAddress, setCustomerAddress] = useState<string>(
     (initialQuotation?.customerAddress as string) ||
       ((initialQuotation?.customer as Record<string, unknown>)?.billingAddress as string) ||
       ""
-  );
-  const [siteName, setSiteName] = useState<string>(
-    (initialQuotation?.siteName as string) || ""
-  );
-  const [siteLocation, setSiteLocation] = useState<string>(
-    (initialQuotation?.siteLocation as string) || ""
   );
   const [siteContactPerson, setSiteContactPerson] = useState<string>(
     (initialQuotation?.siteContactPerson as string) || ""
@@ -189,6 +184,44 @@ export function QuotationBuilder({
   const [status, setStatus] = useState<string>(
     (initialQuotation?.status as string) || "Draft"
   );
+  const PROFILE_COLOUR_OPTIONS = [
+    "White",
+    "Black",
+    "Matte Black",
+    "Matte Charcoal Black",
+    "Anthracite Grey",
+    "Grey",
+    "Silver",
+    "Brown",
+    "Wood Finish",
+    "Golden Oak",
+    "Dark Oak",
+  ];
+  const initialColour =
+    (initialQuotation?.profileColour as string) ||
+    ((Array.isArray(initialQuotation?.components) &&
+      (initialQuotation.components[0] as Record<string, unknown>)?.profileColour) as string) ||
+    "";
+  const isInitialCustom =
+    Boolean(initialColour) && !PROFILE_COLOUR_OPTIONS.includes(initialColour);
+  const [profileColour, setProfileColour] = useState<string>(
+    isInitialCustom ? "Custom Colour" : initialColour
+  );
+  const [customProfileColour, setCustomProfileColour] = useState<string>(
+    isInitialCustom ? initialColour : ""
+  );
+  const effectiveProfileColour =
+    profileColour === "Custom Colour" ? customProfileColour.trim() : profileColour;
+
+  const applyCommonProfileColour = (colourVal: string) => {
+    setComponents((prev) =>
+      prev.map((c) => ({
+        ...c,
+        profileColour: colourVal,
+      }))
+    );
+  };
+
   const [remarks, setRemarks] = useState<string>(
     (initialQuotation?.remarks as string) || ""
   );
@@ -276,6 +309,8 @@ export function QuotationBuilder({
   const [catalogueOpen, setCatalogueOpen] = useState(false);
   const [replacingIndex, setReplacingIndex] = useState<number | null>(null);
   const [expandedPanelEditor, setExpandedPanelEditor] = useState<Record<string, boolean>>({});
+  const [rawPanelInputs, setRawPanelInputs] = useState<Record<string, string>>({});
+  const [editingDrawingIndex, setEditingDrawingIndex] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
@@ -382,16 +417,15 @@ export function QuotationBuilder({
       prev.map((c, idx) => {
         if (idx !== index) return c;
         const merged = { ...c, ...patch };
-        // If width changed and user hasn't customized panel ratios unevenly, update panel mm proportionally
-        if (patch.widthMm !== undefined && merged.drawingConfig?.panels) {
-          const totalR =
-            merged.drawingConfig.panels.reduce((s, p) => s + (p.widthRatio || 1), 0) || 1;
+        if (
+          patch.widthMm !== undefined &&
+          !patch.drawingConfig &&
+          merged.drawingConfig?.panels &&
+          !isFreeformLayout(merged.drawingConfig)
+        ) {
           merged.drawingConfig = {
             ...merged.drawingConfig,
-            panels: merged.drawingConfig.panels.map((p) => ({
-              ...p,
-              widthMm: Math.round((merged.widthMm * (p.widthRatio || 1)) / totalR),
-            })),
+            panels: distributePanelWidths(merged.widthMm, merged.drawingConfig.panels, merged.heightMm),
           };
         }
         return recalcComponent(merged);
@@ -426,16 +460,37 @@ export function QuotationBuilder({
           ...(validNum ? { [field]: parsed } : {}),
         };
 
-        if (validNum && field === "widthMm" && merged.drawingConfig?.panels) {
-          const totalR =
-            merged.drawingConfig.panels.reduce((s, p) => s + (p.widthRatio || 1), 0) || 1;
-          merged.drawingConfig = {
-            ...merged.drawingConfig,
-            panels: merged.drawingConfig.panels.map((p) => ({
-              ...p,
-              widthMm: Math.round((merged.widthMm * (p.widthRatio || 1)) / totalR),
-            })),
-          };
+        if (validNum && (field === "widthMm" || field === "heightMm") && merged.drawingConfig?.panels) {
+          if (isFreeformLayout(merged.drawingConfig)) {
+            if (field === "widthMm") {
+              // Overall width change automatically redistributes widths across panels without changing panel heights
+              merged.drawingConfig = {
+                ...merged.drawingConfig,
+                panels: distributePanelWidths(merged.widthMm, merged.drawingConfig.panels, merged.heightMm),
+              };
+            } else {
+              merged.drawingConfig = scaleFreeformConfig(
+                merged.drawingConfig,
+                c.widthMm,
+                c.heightMm,
+                merged.widthMm,
+                merged.heightMm
+              );
+            }
+          } else if (field === "widthMm") {
+            merged.drawingConfig = {
+              ...merged.drawingConfig,
+              panels: distributePanelWidths(merged.widthMm, merged.drawingConfig.panels, merged.heightMm),
+            };
+          } else if (field === "heightMm") {
+            merged.drawingConfig = {
+              ...merged.drawingConfig,
+              panels: merged.drawingConfig.panels.map((p) => ({
+                ...p,
+                heightMm: merged.heightMm,
+              })),
+            };
+          }
         }
 
         return validNum ? recalcComponent(merged) : merged;
@@ -469,16 +524,36 @@ export function QuotationBuilder({
           [rawField]: undefined,
         };
 
-        if (field === "widthMm" && merged.drawingConfig?.panels) {
-          const totalR =
-            merged.drawingConfig.panels.reduce((s, p) => s + (p.widthRatio || 1), 0) || 1;
-          merged.drawingConfig = {
-            ...merged.drawingConfig,
-            panels: merged.drawingConfig.panels.map((p) => ({
-              ...p,
-              widthMm: Math.round((merged.widthMm * (p.widthRatio || 1)) / totalR),
-            })),
-          };
+        if ((field === "widthMm" || field === "heightMm") && merged.drawingConfig?.panels) {
+          if (isFreeformLayout(merged.drawingConfig)) {
+            if (field === "widthMm") {
+              merged.drawingConfig = {
+                ...merged.drawingConfig,
+                panels: distributePanelWidths(merged.widthMm, merged.drawingConfig.panels, merged.heightMm),
+              };
+            } else {
+              merged.drawingConfig = scaleFreeformConfig(
+                merged.drawingConfig,
+                c.widthMm,
+                c.heightMm,
+                merged.widthMm,
+                merged.heightMm
+              );
+            }
+          } else if (field === "widthMm") {
+            merged.drawingConfig = {
+              ...merged.drawingConfig,
+              panels: distributePanelWidths(merged.widthMm, merged.drawingConfig.panels, merged.heightMm),
+            };
+          } else if (field === "heightMm") {
+            merged.drawingConfig = {
+              ...merged.drawingConfig,
+              panels: merged.drawingConfig.panels.map((p) => ({
+                ...p,
+                heightMm: merged.heightMm,
+              })),
+            };
+          }
         }
 
         return recalcComponent(merged);
@@ -696,7 +771,9 @@ export function QuotationBuilder({
   const handleSelectProduct = (prod: CatalogueProduct) => {
     const spec = prod.specifications[0] || {};
     const defaultImg =
-      prod.images.find((i) => i.isDefault)?.url || prod.images[0]?.url || null;
+      prod.designMode === "UPLOAD" && prod.cadFileUrl
+        ? prod.cadFileUrl
+        : prod.images.find((i) => i.isDefault)?.url || prod.images[0]?.url || null;
     const showUpvc =
       prod.showUpvcFields !== null && prod.showUpvcFields !== undefined
         ? prod.showUpvcFields
@@ -760,7 +837,7 @@ export function QuotationBuilder({
       showUpvcFields: showUpvc,
       profileSystem: spec.profileSystem || "",
       glassType: spec.glassType || "",
-      profileColour: spec.profileColour || "",
+      profileColour: effectiveProfileColour || spec.profileColour || "",
       meshType: spec.meshType || "",
       track: spec.track || "",
       trackRi: spec.trackRi || "",
@@ -839,7 +916,14 @@ export function QuotationBuilder({
     const panels = comp.drawingConfig.panels.map((p, i) =>
       i === panelIdx ? { ...p, ...patch } : p
     );
-    // If widthMm edited on panel, sync widthRatio & total widthMm
+    // In Freeform (Independent Size) mode, never silently overwrite comp.widthMm or other panels
+    if (isFreeformLayout(comp.drawingConfig)) {
+      updateComponent(compIndex, {
+        drawingConfig: { ...comp.drawingConfig, layoutMode: "FREEFORM", panels },
+      });
+      return;
+    }
+    // In Auto Split mode, if widthMm edited on a panel, sync widthRatio & total widthMm
     let nextWidthMm = comp.widthMm;
     if (patch.widthMm !== undefined) {
       const sumMm = panels.reduce((s, p) => s + (Number(p.widthMm) || 0), 0);
@@ -874,6 +958,10 @@ export function QuotationBuilder({
       setError("Please enter Customer Name.");
       return;
     }
+    if (!quotationDate) {
+      setError("Please select Quotation Date.");
+      return;
+    }
     if (components.length === 0) {
       setError("Please add at least one door/window component to the quotation.");
       return;
@@ -885,16 +973,14 @@ export function QuotationBuilder({
       companyBrand,
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim() || null,
-      customerEmail: customerEmail.trim() || null,
       customerAddress: customerAddress.trim() || null,
-      siteName: siteName.trim(),
-      siteLocation: siteLocation.trim() || customerAddress.trim(),
       siteContactPerson: siteContactPerson.trim() || null,
       siteContactNumber: siteContactNumber.trim() || null,
       quotationDate,
       quotationNumber: quotationNumber || undefined,
       referenceNumber,
       salesperson,
+      profileColour: effectiveProfileColour || null,
       status: saveStatus,
       remarks,
       gstPercent,
@@ -921,6 +1007,7 @@ export function QuotationBuilder({
         } = c;
         return {
           ...cleanComp,
+          profileColour: effectiveProfileColour || cleanComp.profileColour || "",
           drawingConfigJson: JSON.stringify(c.drawingConfig),
         };
       }),
@@ -1056,7 +1143,7 @@ export function QuotationBuilder({
             />
           </div>
 
-          <div>
+          <div className="md:col-span-2">
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Customer Phone Number
             </label>
@@ -1069,19 +1156,6 @@ export function QuotationBuilder({
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Customer Email
-            </label>
-            <input
-              type="email"
-              value={customerEmail}
-              onChange={(e) => setCustomerEmail(e.target.value)}
-              placeholder="client@domain.com"
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#5D7043]/18 focus:border-[#5D7043]"
-            />
-          </div>
-
           <div className="md:col-span-4">
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Customer Address
@@ -1091,30 +1165,6 @@ export function QuotationBuilder({
               onChange={(e) => setCustomerAddress(e.target.value)}
               placeholder="Enter customer billing / correspondence address"
               className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#5D7043]/18 focus:border-[#5D7043]"
-            />
-          </div>
-
-          <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Site / Project Name *
-            </label>
-            <input
-              value={siteName}
-              onChange={(e) => setSiteName(e.target.value)}
-              placeholder="e.g. Villa Renovation / Site Name"
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-            />
-          </div>
-
-          <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Site Address *
-            </label>
-            <input
-              value={siteLocation}
-              onChange={(e) => setSiteLocation(e.target.value)}
-              placeholder="Site address / location"
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
             />
           </div>
 
@@ -1144,9 +1194,10 @@ export function QuotationBuilder({
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Quotation Date
+              Quotation Date *
             </label>
             <input
+              required
               type="date"
               value={quotationDate}
               onChange={(e) => setQuotationDate(e.target.value)}
@@ -1166,7 +1217,47 @@ export function QuotationBuilder({
             />
           </div>
 
-          <div className="md:col-span-2">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Profile Colour
+            </label>
+            <select
+              value={profileColour}
+              onChange={(e) => {
+                const val = e.target.value;
+                setProfileColour(val);
+                if (val !== "Custom Colour") {
+                  applyCommonProfileColour(val);
+                } else {
+                  applyCommonProfileColour(customProfileColour.trim());
+                }
+              }}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#5D7043]/20 focus:border-[#5D7043]"
+            >
+              <option value="">Select Profile Colour...</option>
+              {PROFILE_COLOUR_OPTIONS.map((col) => (
+                <option key={col} value={col}>
+                  {col}
+                </option>
+              ))}
+              <option value="Custom Colour">Custom Colour</option>
+            </select>
+            {profileColour === "Custom Colour" && (
+              <input
+                type="text"
+                value={customProfileColour}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setCustomProfileColour(val);
+                  applyCommonProfileColour(val.trim());
+                }}
+                placeholder="Enter custom colour name..."
+                className="mt-1.5 w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-[#5D7043]/20 focus:border-[#5D7043]"
+              />
+            )}
+          </div>
+
+          <div className="md:col-span-3">
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Remarks
             </label>
@@ -1293,17 +1384,17 @@ export function QuotationBuilder({
                 <div className="grid grid-cols-1 lg:grid-cols-12">
                   {/* LEFT SECTION: PRODUCT DRAWING & DIMENSIONS */}
                   <div className="lg:col-span-5 p-4 border-b lg:border-b-0 lg:border-r border-[#E2E5DC] bg-slate-50/50 flex flex-col justify-between gap-4">
-                    <div className="bg-white rounded-xl border border-[#E2E5DC] p-2">
-                      <TechnicalDrawingSvg
-                        widthMm={comp.widthMm}
-                        heightMm={comp.heightMm}
-                        drawingType={comp.drawingType}
-                        drawingConfig={comp.drawingConfig}
-                        customImageUrl={comp.customImageUrl}
-                        location={comp.location}
-                        code={comp.code}
-                      />
-                    </div>
+                    <QuotationCadViewer
+                      widthMm={comp.widthMm}
+                      heightMm={comp.heightMm}
+                      drawingType={comp.drawingType}
+                      drawingConfig={comp.drawingConfig}
+                      customImageUrl={comp.customImageUrl}
+                      profileColour={effectiveProfileColour || comp.profileColour}
+                      location={comp.location}
+                      code={comp.code}
+                      onEditDrawing={() => setEditingDrawingIndex(idx)}
+                    />
 
                     {/* Dimension Controls: Section-wise for Ventilation, Standard for others */}
                     {isVentilationProduct(comp.drawingType, comp.name, comp.drawingConfig) ? (
@@ -1626,100 +1717,380 @@ export function QuotationBuilder({
                         );
                       })()
                     ) : (
-                      /* Dimension Controls */
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
-                            Width (mm)
-                          </label>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            autoComplete="off"
-                            value={
-                              comp.rawWidth !== undefined
-                                ? comp.rawWidth
-                                : String(comp.widthMm)
-                            }
-                            onChange={(e) =>
-                              handleDimensionChange(
-                                idx,
-                                "widthMm",
-                                "rawWidth",
-                                e.target.value
-                              )
-                            }
-                            onBlur={() =>
-                              handleDimensionBlur(idx, "widthMm", "rawWidth")
-                            }
-                            className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-sm font-mono font-semibold bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#5D7043] focus:border-[#5D7043]"
-                          />
+                      /* Dimension Controls + Always-Visible Individual Panel Dimensions */
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
+                              Width (mm)
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              autoComplete="off"
+                              value={
+                                comp.rawWidth !== undefined
+                                  ? comp.rawWidth
+                                  : String(comp.widthMm)
+                              }
+                              onChange={(e) =>
+                                handleDimensionChange(
+                                  idx,
+                                  "widthMm",
+                                  "rawWidth",
+                                  e.target.value
+                                )
+                              }
+                              onBlur={() =>
+                                handleDimensionBlur(idx, "widthMm", "rawWidth")
+                              }
+                              className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-sm font-mono font-semibold bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#5D7043] focus:border-[#5D7043]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
+                              Height (mm)
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              autoComplete="off"
+                              value={
+                                comp.rawHeight !== undefined
+                                  ? comp.rawHeight
+                                  : String(comp.heightMm)
+                              }
+                              onChange={(e) =>
+                                handleDimensionChange(
+                                  idx,
+                                  "heightMm",
+                                  "rawHeight",
+                                  e.target.value
+                                )
+                              }
+                              onBlur={() =>
+                                handleDimensionBlur(idx, "heightMm", "rawHeight")
+                              }
+                              className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-sm font-mono font-semibold bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#5D7043] focus:border-[#5D7043]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
+                              Quantity
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              autoComplete="off"
+                              value={
+                                comp.rawQuantity !== undefined
+                                  ? comp.rawQuantity
+                                  : String(comp.quantity)
+                              }
+                              onChange={(e) => handleQuantityChange(idx, e.target.value)}
+                              onBlur={() => handleQuantityBlur(idx)}
+                              className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-sm font-mono font-semibold bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#5D7043] focus:border-[#5D7043]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
+                              View Side
+                            </label>
+                            <select
+                              value={comp.drawingConfig.viewSide || "INSIDE"}
+                              onChange={(e) =>
+                                updateComponent(idx, {
+                                  drawingConfig: {
+                                    ...comp.drawingConfig,
+                                    viewSide: e.target.value as "INSIDE" | "OUTSIDE",
+                                  },
+                                })
+                              }
+                              className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs font-semibold bg-white"
+                            >
+                              <option value="INSIDE">Inside View</option>
+                              <option value="OUTSIDE">Outside View</option>
+                            </select>
+                          </div>
                         </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
-                            Height (mm)
-                          </label>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            autoComplete="off"
-                            value={
-                              comp.rawHeight !== undefined
-                                ? comp.rawHeight
-                                : String(comp.heightMm)
-                            }
-                            onChange={(e) =>
-                              handleDimensionChange(
-                                idx,
-                                "heightMm",
-                                "rawHeight",
-                                e.target.value
-                              )
-                            }
-                            onBlur={() =>
-                              handleDimensionBlur(idx, "heightMm", "rawHeight")
-                            }
-                            className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-sm font-mono font-semibold bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#5D7043] focus:border-[#5D7043]"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
-                            Quantity
-                          </label>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            autoComplete="off"
-                            value={
-                              comp.rawQuantity !== undefined
-                                ? comp.rawQuantity
-                                : String(comp.quantity)
-                            }
-                            onChange={(e) => handleQuantityChange(idx, e.target.value)}
-                            onBlur={() => handleQuantityBlur(idx)}
-                            className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-sm font-mono font-semibold bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#5D7043] focus:border-[#5D7043]"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">
-                            View Side
-                          </label>
-                          <select
-                            value={comp.drawingConfig.viewSide || "INSIDE"}
-                            onChange={(e) =>
+
+                        {/* Always-Visible Individual Panel Dimensions */}
+                        {(() => {
+                          const panels = comp.drawingConfig.panels || [];
+                          if (panels.length === 0) return null;
+                          const isIndep = isFreeformLayout(comp.drawingConfig);
+                          const totalR = panels.reduce((s, p) => s + (p.widthRatio || 1), 0) || 1;
+                          const resolvedWidths = panels.map((p) => {
+                            if (p.widthMm !== undefined && p.widthMm > 0) return Number(p.widthMm);
+                            return Number(((comp.widthMm * (p.widthRatio || 1)) / totalR).toFixed(2));
+                          });
+                          const resolvedHeights = panels.map((p) =>
+                            Number(p.heightMm ?? comp.heightMm)
+                          );
+                          const sumPanelW = Number(resolvedWidths.reduce((a, b) => a + b, 0).toFixed(2));
+                          const maxPanelH = Number(Math.max(...resolvedHeights, 0).toFixed(2));
+                          const diffW = Number((comp.widthMm - sumPanelW).toFixed(2));
+                          const exceedsW = sumPanelW > comp.widthMm + 0.05;
+                          const exceedsH = maxPanelH > comp.heightMm + 0.05;
+
+                          const handleInlinePanelDimText = (
+                            pIdx: number,
+                            field: "widthMm" | "heightMm",
+                            rawVal: string
+                          ) => {
+                            const key = `${comp.localId}:${pIdx}:${field}`;
+                            let cleaned = rawVal.replace(/[^0-9.]/g, "");
+                            const parts = cleaned.split(".");
+                            if (parts.length > 2) cleaned = parts[0] + "." + parts.slice(1).join("");
+                            setRawPanelInputs((prev) => ({ ...prev, [key]: cleaned }));
+
+                            const parsed = parseFloat(cleaned);
+                            if (!isNaN(parsed) && parsed > 0) {
+                              const basePanels = isIndep
+                                ? panels.map((p, i) => ({
+                                    ...p,
+                                    widthMm: resolvedWidths[i],
+                                    heightMm: resolvedHeights[i],
+                                  }))
+                                : convertAutoPanelsToFreeform(panels, comp.widthMm, comp.heightMm);
+                              basePanels[pIdx] = { ...basePanels[pIdx], [field]: parsed };
+                              if (field === "widthMm") {
+                                let cx = 0;
+                                for (let i = 0; i < basePanels.length; i++) {
+                                  if ((basePanels[i].yMm ?? 0) === 0) {
+                                    basePanels[i] = { ...basePanels[i], xMm: Number(cx.toFixed(2)) };
+                                    cx += Number(basePanels[i].widthMm ?? 0);
+                                  }
+                                }
+                              }
                               updateComponent(idx, {
                                 drawingConfig: {
                                   ...comp.drawingConfig,
-                                  viewSide: e.target.value as "INSIDE" | "OUTSIDE",
+                                  layoutMode: "FREEFORM",
+                                  panels: basePanels,
                                 },
-                              })
+                              });
                             }
-                            className="w-full px-2 py-1.5 rounded border border-slate-300 text-xs font-semibold bg-white"
-                          >
-                            <option value="INSIDE">Inside View</option>
-                            <option value="OUTSIDE">Outside View</option>
-                          </select>
-                        </div>
+                          };
+
+                          const handleInlinePanelBlur = (pIdx: number, field: "widthMm" | "heightMm") => {
+                            const key = `${comp.localId}:${pIdx}:${field}`;
+                            setRawPanelInputs((prev) => {
+                              const next = { ...prev };
+                              delete next[key];
+                              return next;
+                            });
+                          };
+
+                          return (
+                            <div className="bg-white border border-[#E2E5DC] rounded-lg p-2.5 space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-[10px] font-bold text-[#5D7043] uppercase tracking-wider">
+                                    Individual Panel Dimensions ({panels.length})
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#E9EDE3] text-[#465633]">
+                                    {isIndep ? "Freeform" : "Auto-Split"}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {isIndep && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (
+                                          !window.confirm(
+                                            "Switch to Auto-Split Mode and redistribute panel widths equally?"
+                                          )
+                                        ) {
+                                          return;
+                                        }
+                                        updateComponent(idx, {
+                                          drawingConfig: {
+                                            ...comp.drawingConfig,
+                                            layoutMode: "AUTO",
+                                            panels: distributePanelWidths(
+                                              comp.widthMm,
+                                              panels,
+                                              comp.heightMm
+                                            ),
+                                          },
+                                        });
+                                      }}
+                                      className="px-2 py-0.5 rounded border border-[#E2E5DC] bg-[#F6F7F3] text-[#252820] text-[10px] font-semibold hover:bg-[#E9EDE3]"
+                                    >
+                                      Auto-Split
+                                    </button>
+                                  )}
+                                  {(Math.abs(diffW) > 0.05 || Math.abs(maxPanelH - comp.heightMm) > 0.05) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const nextW = Math.max(10, sumPanelW);
+                                        const nextH = Math.max(10, maxPanelH);
+                                        updateComponent(idx, {
+                                          widthMm: nextW,
+                                          heightMm: nextH,
+                                          rawWidth: undefined,
+                                          rawHeight: undefined,
+                                          drawingConfig: comp.drawingConfig,
+                                        });
+                                      }}
+                                      className="px-2 py-0.5 rounded bg-[#E9EDE3] text-[#5D7043] text-[10px] font-bold hover:bg-[#5D7043] hover:text-white transition"
+                                      title="Update overall Width & Height to match panel sum"
+                                    >
+                                      Sync Overall ({sumPanelW}×{maxPanelH})
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const basePanels = panels.map((p, i) => ({
+                                        ...p,
+                                        widthMm: resolvedWidths[i],
+                                        heightMm: resolvedHeights[i],
+                                      }));
+                                      const last = basePanels[basePanels.length - 1];
+                                      const newP: DrawingPanelConfig = {
+                                        id: `p-${Date.now()}`,
+                                        label: `P${basePanels.length + 1}`,
+                                        kind: last?.kind || "SLIDE_GLASS",
+                                        widthRatio: 1 / (basePanels.length + 1),
+                                        widthMm: 600,
+                                        heightMm: comp.heightMm,
+                                        xMm: last ? (last.xMm ?? 0) + (last.widthMm ?? 400) : 0,
+                                        yMm: 0,
+                                        slideDirection: "NONE",
+                                      };
+                                      const nextList = [...basePanels, newP];
+                                      updateComponent(idx, {
+                                        drawingConfig: {
+                                          ...comp.drawingConfig,
+                                          panels: isIndep
+                                            ? nextList
+                                            : distributePanelWidths(comp.widthMm, nextList, comp.heightMm),
+                                        },
+                                      });
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-[#5D7043] text-white text-[10px] font-semibold hover:bg-[#465633]"
+                                  >
+                                    + Add Panel
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="overflow-x-auto">
+                                <table className="w-full text-[11px]">
+                                  <thead>
+                                    <tr className="text-[10px] text-[#73786D] border-b border-[#E2E5DC]">
+                                      <th className="py-1 text-left font-semibold">Panel</th>
+                                      <th className="py-1 text-right font-semibold">Width (mm)</th>
+                                      <th className="py-1 text-right font-semibold">Height (mm)</th>
+                                      <th className="py-1 w-6"></th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100">
+                                    {panels.map((p, pIdx) => {
+                                      const wKey = `${comp.localId}:${pIdx}:widthMm`;
+                                      const hKey = `${comp.localId}:${pIdx}:heightMm`;
+                                      return (
+                                        <tr key={p.id || pIdx}>
+                                          <td className="py-1 pr-1 font-mono font-bold text-[#252820]">
+                                            Panel {pIdx + 1} ({p.label || `P${pIdx + 1}`})
+                                          </td>
+                                          <td className="py-1 text-right">
+                                            <input
+                                              type="text"
+                                              inputMode="decimal"
+                                              autoComplete="off"
+                                              value={
+                                                rawPanelInputs[wKey] !== undefined
+                                                  ? rawPanelInputs[wKey]
+                                                  : String(resolvedWidths[pIdx])
+                                              }
+                                              onChange={(e) =>
+                                                handleInlinePanelDimText(pIdx, "widthMm", e.target.value)
+                                              }
+                                              onBlur={() => handleInlinePanelBlur(pIdx, "widthMm")}
+                                              className="w-20 px-1.5 py-0.5 rounded border border-slate-300 font-mono text-right font-semibold focus:outline-none focus:ring-1 focus:ring-[#5D7043]"
+                                            />
+                                          </td>
+                                          <td className="py-1 text-right">
+                                            <input
+                                              type="text"
+                                              inputMode="decimal"
+                                              autoComplete="off"
+                                              value={
+                                                rawPanelInputs[hKey] !== undefined
+                                                  ? rawPanelInputs[hKey]
+                                                  : String(resolvedHeights[pIdx])
+                                              }
+                                              onChange={(e) =>
+                                                handleInlinePanelDimText(pIdx, "heightMm", e.target.value)
+                                              }
+                                              onBlur={() => handleInlinePanelBlur(pIdx, "heightMm")}
+                                              className="w-20 px-1.5 py-0.5 rounded border border-slate-300 font-mono text-right font-semibold focus:outline-none focus:ring-1 focus:ring-[#5D7043]"
+                                            />
+                                          </td>
+                                          <td className="py-1 text-right">
+                                            {panels.length > 1 && (
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  const filtered = panels.filter((_, i) => i !== pIdx);
+                                                  updateComponent(idx, {
+                                                    drawingConfig: {
+                                                      ...comp.drawingConfig,
+                                                      panels: isIndep
+                                                        ? filtered
+                                                        : distributePanelWidths(
+                                                            comp.widthMm,
+                                                            filtered,
+                                                            comp.heightMm
+                                                          ),
+                                                    },
+                                                  });
+                                                }}
+                                                className="text-rose-500 hover:text-rose-700 p-0.5"
+                                                title="Remove panel"
+                                              >
+                                                <Trash2 className="w-3 h-3" />
+                                              </button>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+
+                              {/* Validation / Adjustment Indicator */}
+                              <div
+                                className={`px-2 py-1 rounded text-[10px] font-medium flex flex-wrap items-center justify-between gap-1 ${
+                                  exceedsW || exceedsH
+                                    ? "bg-rose-50 text-rose-700 border border-rose-200"
+                                    : Math.abs(diffW) > 0.05
+                                    ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                    : "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                }`}
+                              >
+                                <span>
+                                  {exceedsW
+                                    ? `Exceeds overall width by ${Number((sumPanelW - comp.widthMm).toFixed(2))} mm`
+                                    : exceedsH
+                                    ? `Exceeds overall height by ${Number((maxPanelH - comp.heightMm).toFixed(2))} mm`
+                                    : Math.abs(diffW) > 0.05
+                                    ? `Remaining width: ${diffW} mm`
+                                    : `Matched: ${sumPanelW} × ${maxPanelH} mm`}
+                                </span>
+                                <span className="font-mono">
+                                  Sum: {sumPanelW} / {comp.widthMm} mm
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
                     )}
 
@@ -1765,77 +2136,280 @@ export function QuotationBuilder({
                       </div>
                     </div>
 
-                    {panelOpen && (
-                      <div className="bg-white border border-[#E2E5DC] rounded-lg p-3 space-y-2">
-                        <div className="text-[11px] font-bold text-slate-700 uppercase">
-                          Individual Panel Widths &amp; Directions
+                    {panelOpen && (() => {
+                      const isIndep = isFreeformLayout(comp.drawingConfig);
+                      const valResult = isIndep
+                        ? validatePanelLayout(comp.drawingConfig.panels, comp.widthMm, comp.heightMm)
+                        : null;
+                      return (
+                      <div className="bg-white border border-[#E2E5DC] rounded-lg p-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-[11px] font-bold text-[#5D7043] uppercase tracking-wider">
+                            INDIVIDUAL PANEL DIMENSIONS
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateComponent(idx, {
+                                  drawingConfig: { ...comp.drawingConfig, layoutMode: "AUTO" },
+                                })
+                              }
+                              className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                !isIndep
+                                  ? "bg-[#5D7043] text-white"
+                                  : "bg-[#F6F7F3] border border-[#E2E5DC] text-[#252820]"
+                              }`}
+                            >
+                              Auto Split
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateComponent(idx, {
+                                  drawingConfig: {
+                                    ...comp.drawingConfig,
+                                    layoutMode: "FREEFORM",
+                                    panels: convertAutoPanelsToFreeform(
+                                      comp.drawingConfig.panels,
+                                      comp.widthMm,
+                                      comp.heightMm
+                                    ),
+                                  },
+                                })
+                              }
+                              className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                isIndep
+                                  ? "bg-[#5D7043] text-white"
+                                  : "bg-[#F6F7F3] border border-[#E2E5DC] text-[#252820]"
+                              }`}
+                            >
+                              Independent Size
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const count = comp.drawingConfig.panels.length + 1;
+                                const last = comp.drawingConfig.panels[comp.drawingConfig.panels.length - 1];
+                                const nextX = isIndep ? (last ? (last.xMm ?? 0) + (last.widthMm ?? 400) : 0) : undefined;
+                                const newP: DrawingPanelConfig = {
+                                  id: `p-${Date.now()}`,
+                                  label: `P${count}`,
+                                  kind: "SLIDE_GLASS",
+                                  widthRatio: 1,
+                                  widthMm: 400,
+                                  heightMm: comp.heightMm,
+                                  xMm: nextX,
+                                  yMm: isIndep ? 0 : undefined,
+                                  slideDirection: "NONE",
+                                };
+                                updateComponent(idx, {
+                                  drawingConfig: {
+                                    ...comp.drawingConfig,
+                                    panels: [...comp.drawingConfig.panels, newP],
+                                  },
+                                });
+                              }}
+                              className="px-2 py-0.5 rounded bg-[#5D7043] text-white text-[10px] font-semibold hover:bg-[#465633]"
+                            >
+                              + Add Panel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const count = Math.max(1, comp.drawingConfig.panels.length);
+                                const eachW = Math.round(comp.widthMm / count);
+                                let cx = 0;
+                                const resetPanels = comp.drawingConfig.panels.map((p, pi) => {
+                                  const w = pi === count - 1 ? Math.max(50, comp.widthMm - cx) : eachW;
+                                  const np = { ...p, widthRatio: 1 / count, widthMm: w, heightMm: comp.heightMm, xMm: cx, yMm: 0 };
+                                  cx += w;
+                                  return np;
+                                });
+                                updateComponent(idx, {
+                                  drawingConfig: { ...comp.drawingConfig, panels: resetPanels },
+                                });
+                              }}
+                              className="px-2 py-0.5 rounded border border-[#E2E5DC] bg-[#F6F7F3] text-[#252820] text-[10px] font-semibold hover:bg-[#E9EDE3]"
+                            >
+                              Reset Dimensions
+                            </button>
+                          </div>
                         </div>
+
+                        {valResult && (!valResult.valid || valResult.hasGaps) && (
+                          <div
+                            className={`p-2 rounded text-[10px] border ${
+                              !valResult.valid
+                                ? "bg-rose-50 border-rose-200 text-rose-700 font-medium"
+                                : "bg-amber-50 border-amber-200 text-amber-800"
+                            }`}
+                          >
+                            {valResult.errors.length > 0
+                              ? valResult.errors.join(" • ")
+                              : valResult.warnings.join(" • ")}
+                          </div>
+                        )}
+
                         {comp.drawingConfig.panels.map((panel, pIdx) => (
                           <div
                             key={panel.id || pIdx}
-                            className="grid grid-cols-4 gap-2 items-center text-xs"
+                            className="p-2 rounded-lg border border-[#E2E5DC] bg-[#F6F7F3]/50 space-y-1.5 text-xs"
                           >
-                            <input
-                              value={panel.label}
-                              onChange={(e) =>
-                                updatePanel(idx, pIdx, { label: e.target.value })
-                              }
-                              className="px-2 py-1 border border-[#E2E5DC] rounded font-bold text-center"
-                              placeholder="Label"
-                            />
-                            <select
-                              value={panel.kind}
-                              onChange={(e) =>
-                                updatePanel(idx, pIdx, {
-                                  kind: e.target.value as PanelKind,
-                                })
-                              }
-                              className="px-1.5 py-1 border border-[#E2E5DC] rounded bg-white"
-                            >
-                              <option value="SLIDE_GLASS">Slide Glass</option>
-                              <option value="SLIDE_MESH">Slide Mesh</option>
-                              <option value="FIXED">Fixed</option>
-                              <option value="OPENABLE_LEFT">Open Left</option>
-                              <option value="OPENABLE_RIGHT">Open Right</option>
-                              <option value="VENTILATION">Ventilation</option>
-                              <option value="FRENCH_DOOR">French Grid</option>
-                              <option value="GLASS_PANEL">Glass Panel</option>
-                            </select>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              autoComplete="off"
-                              value={panel.widthMm || Math.round(comp.widthMm * panel.widthRatio)}
-                              onChange={(e) => {
-                                const cleaned = e.target.value.replace(/[^0-9.]/g, "");
-                                const parsed = parseFloat(cleaned);
-                                if (!isNaN(parsed) && parsed > 0) {
-                                  updatePanel(idx, pIdx, {
-                                    widthMm: parsed,
-                                  });
+                            <div className="grid grid-cols-12 gap-1.5 items-center">
+                              <input
+                                value={panel.label}
+                                onChange={(e) => updatePanel(idx, pIdx, { label: e.target.value })}
+                                className="col-span-2 px-1.5 py-1 border border-[#E2E5DC] rounded font-bold text-center bg-white"
+                                placeholder="Label"
+                              />
+                              <select
+                                value={panel.kind}
+                                onChange={(e) => updatePanel(idx, pIdx, { kind: e.target.value as PanelKind })}
+                                className="col-span-4 px-1.5 py-1 border border-[#E2E5DC] rounded bg-white"
+                              >
+                                <option value="SLIDE_GLASS">Slide Glass</option>
+                                <option value="SLIDE_MESH">Slide Mesh</option>
+                                <option value="FIXED">Fixed</option>
+                                <option value="OPENABLE_LEFT">Open Left</option>
+                                <option value="OPENABLE_RIGHT">Open Right</option>
+                                <option value="VENTILATION">Ventilation</option>
+                                <option value="FRENCH_DOOR">French Grid</option>
+                                <option value="GLASS_PANEL">Glass Panel</option>
+                              </select>
+                              <select
+                                value={panel.slideDirection || "NONE"}
+                                onChange={(e) =>
+                                  updatePanel(idx, pIdx, { slideDirection: e.target.value as SlideDirection })
                                 }
-                              }}
-                              className="px-2 py-1 border border-[#E2E5DC] rounded font-mono text-xs focus:outline-none focus:ring-1 focus:ring-[#5D7043]"
-                              title="Panel Width (mm)"
-                            />
-                            <select
-                              value={panel.slideDirection || "NONE"}
-                              onChange={(e) =>
-                                updatePanel(idx, pIdx, {
-                                  slideDirection: e.target.value as SlideDirection,
-                                })
-                              }
-                              className="px-1.5 py-1 border border-[#E2E5DC] rounded bg-white"
-                            >
-                              <option value="NONE">No Arrow</option>
-                              <option value="LEFT">← Left</option>
-                              <option value="RIGHT">→ Right</option>
-                              <option value="BOTH">↔ Both</option>
-                            </select>
+                                className="col-span-4 px-1.5 py-1 border border-[#E2E5DC] rounded bg-white"
+                              >
+                                <option value="NONE">No Arrow</option>
+                                <option value="LEFT">← Left</option>
+                                <option value="RIGHT">→ Right</option>
+                                <option value="BOTH">↔ Both</option>
+                              </select>
+                              <div className="col-span-2 flex justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const copy: DrawingPanelConfig = {
+                                      ...panel,
+                                      id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                                      label: `${panel.label}-C`,
+                                      xMm: isIndep ? (panel.xMm ?? 0) + (panel.widthMm ?? 400) : undefined,
+                                    };
+                                    const nextPanels = [...comp.drawingConfig.panels];
+                                    nextPanels.splice(pIdx + 1, 0, copy);
+                                    updateComponent(idx, {
+                                      drawingConfig: { ...comp.drawingConfig, panels: nextPanels },
+                                    });
+                                  }}
+                                  className="px-1.5 py-0.5 rounded border border-[#E2E5DC] bg-white text-[10px] hover:bg-[#E9EDE3]"
+                                  title="Duplicate Panel"
+                                >
+                                  Dup
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={comp.drawingConfig.panels.length <= 1}
+                                  onClick={() => {
+                                    const nextPanels = comp.drawingConfig.panels.filter((_, i) => i !== pIdx);
+                                    updateComponent(idx, {
+                                      drawingConfig: { ...comp.drawingConfig, panels: nextPanels },
+                                    });
+                                  }}
+                                  className="px-1.5 py-0.5 rounded border border-rose-200 bg-rose-50 text-rose-600 text-[10px] disabled:opacity-30"
+                                  title="Delete Panel"
+                                >
+                                  Del
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                              <div>
+                                <label className="block text-[9px] font-bold text-[#5D7043]">Width (mm)</label>
+                                <input
+                                  type="number"
+                                  min="10"
+                                  value={
+                                    isIndep
+                                      ? panel.widthMm ?? 400
+                                      : panel.widthMm ?? Math.round(comp.widthMm * (panel.widthRatio || 1))
+                                  }
+                                  onChange={(e) => {
+                                    const parsed = Number(e.target.value) || 0;
+                                    if (!isIndep) {
+                                      const converted = convertAutoPanelsToFreeform(
+                                        comp.drawingConfig.panels,
+                                        comp.widthMm,
+                                        comp.heightMm
+                                      );
+                                      converted[pIdx] = { ...converted[pIdx], widthMm: parsed };
+                                      updateComponent(idx, {
+                                        drawingConfig: { ...comp.drawingConfig, layoutMode: "FREEFORM", panels: converted },
+                                      });
+                                    } else {
+                                      updatePanel(idx, pIdx, { widthMm: parsed });
+                                    }
+                                  }}
+                                  className="w-full px-2 py-1 border border-[#E2E5DC] rounded font-mono text-xs bg-white font-semibold"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] font-bold text-[#5D7043]">Height (mm)</label>
+                                <input
+                                  type="number"
+                                  min="10"
+                                  value={isIndep ? panel.heightMm ?? comp.heightMm : panel.heightMm ?? comp.heightMm}
+                                  onChange={(e) => {
+                                    const parsed = Number(e.target.value) || 0;
+                                    if (!isIndep) {
+                                      const converted = convertAutoPanelsToFreeform(
+                                        comp.drawingConfig.panels,
+                                        comp.widthMm,
+                                        comp.heightMm
+                                      );
+                                      converted[pIdx] = { ...converted[pIdx], heightMm: parsed };
+                                      updateComponent(idx, {
+                                        drawingConfig: { ...comp.drawingConfig, layoutMode: "FREEFORM", panels: converted },
+                                      });
+                                    } else {
+                                      updatePanel(idx, pIdx, { heightMm: parsed });
+                                    }
+                                  }}
+                                  className="w-full px-2 py-1 border border-[#E2E5DC] rounded font-mono text-xs bg-white font-semibold"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] font-bold text-slate-500">X Pos (mm)</label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={isIndep ? panel.xMm ?? 0 : 0}
+                                  disabled={!isIndep}
+                                  onChange={(e) => updatePanel(idx, pIdx, { xMm: Math.max(0, Number(e.target.value) || 0) })}
+                                  className="w-full px-2 py-1 border border-[#E2E5DC] rounded font-mono text-xs bg-white disabled:opacity-50"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[9px] font-bold text-slate-500">Y Pos (mm)</label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={isIndep ? panel.yMm ?? 0 : 0}
+                                  disabled={!isIndep}
+                                  onChange={(e) => updatePanel(idx, pIdx, { yMm: Math.max(0, Number(e.target.value) || 0) })}
+                                  className="w-full px-2 py-1 border border-[#E2E5DC] rounded font-mono text-xs bg-white disabled:opacity-50"
+                                />
+                              </div>
+                            </div>
                           </div>
                         ))}
                       </div>
-                    )}
+                      );
+                    })()}
                   </div>
 
                   {/* RIGHT SECTION: PRODUCT DETAILS & PRICING */}
@@ -1846,19 +2420,7 @@ export function QuotationBuilder({
                         Basic Information
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                        <div>
-                          <label className="block text-[11px] text-[#73786D] mb-0.5">
-                            Code
-                          </label>
-                          <input
-                            value={comp.code}
-                            onChange={(e) =>
-                              updateComponent(idx, { code: e.target.value })
-                            }
-                            className="w-full px-2.5 py-1.5 rounded border border-slate-300 text-xs font-mono font-bold"
-                          />
-                        </div>
-                        <div className="sm:col-span-2">
+                        <div className="sm:col-span-3">
                           <label className="block text-[11px] text-[#73786D] mb-0.5">
                             Product Name
                           </label>
@@ -1918,73 +2480,6 @@ export function QuotationBuilder({
                               <option key={o.id} value={o.name} />
                             ))}
                           </datalist>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Section: Brand Information */}
-                    <div className="bg-[#F6F7F3] border border-[#E2E5DC] rounded-lg p-3">
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="text-[11px] font-bold text-[#5D7043] uppercase tracking-wider flex items-center gap-1.5">
-                          <Building2 className="w-3.5 h-3.5 text-[#5D7043]" />
-                          Brand Information
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNewBrandTargetCompIndex(idx);
-                            setNewBrandModalOpen(true);
-                          }}
-                          className="text-[11px] font-semibold text-[#5D7043] hover:text-[#465633] flex items-center gap-1 transition-colors"
-                        >
-                          <Plus className="w-3 h-3" />
-                          Add New Brand
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div>
-                          <label className="block text-[11px] text-[#73786D] mb-0.5 font-medium">
-                            Brand Name
-                          </label>
-                          <select
-                            value={comp.brandId || (brands.find((b) => b.name === comp.brandName)?.id ?? "")}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              if (val === "__NEW__") {
-                                setNewBrandTargetCompIndex(idx);
-                                setNewBrandModalOpen(true);
-                                return;
-                              }
-                              const selected = brands.find((b) => b.id === val);
-                              updateComponent(idx, {
-                                brandId: selected ? selected.id : null,
-                                brandName: selected ? selected.name : null,
-                              });
-                            }}
-                            className="w-full px-2.5 py-1.5 rounded border border-[#E2E5DC] bg-white text-xs font-medium focus:ring-1 focus:ring-[#5D7043]"
-                          >
-                            <option value="">-- Select Brand --</option>
-                            {brands.map((b) => (
-                              <option key={b.id} value={b.id}>
-                                {b.name}
-                              </option>
-                            ))}
-                            <option value="__NEW__">＋ Add New Brand...</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[11px] text-[#73786D] mb-0.5 font-medium">
-                            Display / Custom Brand Note
-                          </label>
-                          <input
-                            type="text"
-                            value={comp.brandName || ""}
-                            onChange={(e) =>
-                              updateComponent(idx, { brandName: e.target.value })
-                            }
-                            placeholder="e.g. Saint-Gobain, Prominance, Yaduwanshi"
-                            className="w-full px-2.5 py-1.5 rounded border border-[#E2E5DC] bg-white text-xs"
-                          />
                         </div>
                       </div>
                     </div>
@@ -2185,25 +2680,6 @@ export function QuotationBuilder({
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                        <div>
-                          <label className="block text-[11px] text-[#73786D] mb-0.5">
-                            Profile Colour
-                          </label>
-                          <input
-                            list={`prof-col-${idx}`}
-                            value={comp.profileColour}
-                            onChange={(e) =>
-                              updateComponent(idx, { profileColour: e.target.value })
-                            }
-                            className="w-full px-2 py-1.5 rounded border border-slate-300"
-                          />
-                          <datalist id={`prof-col-${idx}`}>
-                            {optionsByType("PROFILE_COLOUR").map((o) => (
-                              <option key={o.id} value={o.name} />
-                            ))}
-                          </datalist>
-                        </div>
-
                         {comp.showUpvcFields && (
                           <>
                             <div>
@@ -2629,6 +3105,73 @@ export function QuotationBuilder({
         products={products}
         onSelect={handleSelectProduct}
       />
+
+      {/* Quotation Component CAD Drawing & Panel Editor Modal */}
+      {editingDrawingIndex !== null && components[editingDrawingIndex] && (
+        <DrawingEditorModal
+          open={editingDrawingIndex !== null}
+          onClose={() => setEditingDrawingIndex(null)}
+          product={{
+            code: components[editingDrawingIndex].code,
+            name: components[editingDrawingIndex].name,
+            categoryId: categories[0]?.id || "",
+            brandId: components[editingDrawingIndex].brandId || null,
+            drawingType: components[editingDrawingIndex].drawingType,
+            defaultPanelsJson: JSON.stringify(components[editingDrawingIndex].drawingConfig),
+            defaultWidthMm: components[editingDrawingIndex].widthMm,
+            defaultHeightMm: components[editingDrawingIndex].heightMm,
+            defaultRatePerSqFt: components[editingDrawingIndex].ratePerSqFt,
+            designMode: components[editingDrawingIndex].customImageUrl?.startsWith("/api/cad-files/")
+              ? "UPLOAD"
+              : "MANUAL",
+            cadFileUrl: components[editingDrawingIndex].customImageUrl?.startsWith("/api/cad-files/")
+              ? components[editingDrawingIndex].customImageUrl
+              : null,
+            cadFileName: components[editingDrawingIndex].name,
+            cadFileFormat: components[editingDrawingIndex].customImageUrl?.startsWith("/api/cad-files/")
+              ? (components[editingDrawingIndex].customImageUrl || "").split("?")[0].split(".").pop()?.toUpperCase() || null
+              : null,
+          }}
+          categories={categories}
+          brands={brands}
+          submitLabel="Apply Changes"
+          onSave={async (payload) => {
+            const idx = editingDrawingIndex;
+            if (idx === null || !components[idx]) return;
+            const nextW = Number(payload.defaultWidthMm) || components[idx].widthMm;
+            const nextH = Number(payload.defaultHeightMm) || components[idx].heightMm;
+            const nextRate = Number(payload.defaultRatePerSqFt) || components[idx].ratePerSqFt;
+            const nextConfig = parseDrawingConfig(
+              payload.defaultPanelsJson,
+              payload.drawingType || components[idx].drawingType,
+              nextW
+            );
+            const nextSqFt = calculateSqFt(nextW, nextH);
+            const nextUnitPrice = components[idx].isPriceOverridden
+              ? components[idx].unitPrice
+              : Number((nextSqFt * nextRate).toFixed(2));
+            const nextTotal = Number((nextUnitPrice * components[idx].quantity).toFixed(2));
+
+            updateComponent(idx, {
+              code: payload.code || components[idx].code,
+              name: payload.name || components[idx].name,
+              drawingType: payload.drawingType || components[idx].drawingType,
+              drawingConfig: nextConfig,
+              widthMm: nextW,
+              heightMm: nextH,
+              ratePerSqFt: nextRate,
+              sqFtPerUnit: nextSqFt,
+              unitPrice: nextUnitPrice,
+              totalValue: nextTotal,
+              customImageUrl:
+                payload.designMode === "UPLOAD"
+                  ? payload.cadFileUrl || components[idx].customImageUrl
+                  : null,
+            });
+            setEditingDrawingIndex(null);
+          }}
+        />
+      )}
 
       {/* Modal: Add New Brand */}
       {newBrandModalOpen && (
