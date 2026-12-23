@@ -40,12 +40,11 @@ export function QuotationCadViewer({
   code,
   onEditDrawing,
 }: QuotationCadViewerProps) {
+  const isCadUpload = Boolean(customImageUrl?.startsWith("/api/cad-files/"));
   const [zoom, setZoom] = useState(1);
-  const [viewSource, setViewSource] = useState<"CAD" | "UPLOADED">("CAD");
+  const [viewSource, setViewSource] = useState<"CAD" | "UPLOADED">(isCadUpload ? "UPLOADED" : "CAD");
   const [fullOpen, setFullOpen] = useState(false);
   const [modalZoom, setModalZoom] = useState(1);
-
-  const isCadUpload = Boolean(customImageUrl?.startsWith("/api/cad-files/"));
   const cadFmt = isCadUpload
     ? (customImageUrl || "").split("?")[0].split(".").pop()?.toUpperCase() || null
     : null;

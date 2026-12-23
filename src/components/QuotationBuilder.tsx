@@ -40,6 +40,7 @@ import {
   scaleFreeformConfig,
   convertAutoPanelsToFreeform,
   validatePanelLayout,
+  scaleAutoPanelWidths,
   distributePanelWidths,
 } from "@/lib/drawing-types";
 import { QuotationCadViewer } from "./QuotationCadViewer";
@@ -420,13 +421,22 @@ export function QuotationBuilder({
         if (
           patch.widthMm !== undefined &&
           !patch.drawingConfig &&
-          merged.drawingConfig?.panels &&
-          !isFreeformLayout(merged.drawingConfig)
+          merged.drawingConfig?.panels
         ) {
-          merged.drawingConfig = {
-            ...merged.drawingConfig,
-            panels: distributePanelWidths(merged.widthMm, merged.drawingConfig.panels, merged.heightMm),
-          };
+          if (isFreeformLayout(merged.drawingConfig)) {
+            merged.drawingConfig = scaleFreeformConfig(
+              merged.drawingConfig,
+              c.widthMm,
+              c.heightMm,
+              merged.widthMm,
+              merged.heightMm
+            );
+          } else {
+            merged.drawingConfig = {
+              ...merged.drawingConfig,
+              panels: scaleAutoPanelWidths(merged.widthMm, merged.drawingConfig.panels, merged.heightMm),
+            };
+          }
         }
         return recalcComponent(merged);
       })
@@ -462,25 +472,17 @@ export function QuotationBuilder({
 
         if (validNum && (field === "widthMm" || field === "heightMm") && merged.drawingConfig?.panels) {
           if (isFreeformLayout(merged.drawingConfig)) {
-            if (field === "widthMm") {
-              // Overall width change automatically redistributes widths across panels without changing panel heights
-              merged.drawingConfig = {
-                ...merged.drawingConfig,
-                panels: distributePanelWidths(merged.widthMm, merged.drawingConfig.panels, merged.heightMm),
-              };
-            } else {
-              merged.drawingConfig = scaleFreeformConfig(
-                merged.drawingConfig,
-                c.widthMm,
-                c.heightMm,
-                merged.widthMm,
-                merged.heightMm
-              );
-            }
+            merged.drawingConfig = scaleFreeformConfig(
+              merged.drawingConfig,
+              c.widthMm,
+              c.heightMm,
+              merged.widthMm,
+              merged.heightMm
+            );
           } else if (field === "widthMm") {
             merged.drawingConfig = {
               ...merged.drawingConfig,
-              panels: distributePanelWidths(merged.widthMm, merged.drawingConfig.panels, merged.heightMm),
+              panels: scaleAutoPanelWidths(merged.widthMm, merged.drawingConfig.panels, merged.heightMm),
             };
           } else if (field === "heightMm") {
             merged.drawingConfig = {
@@ -526,24 +528,17 @@ export function QuotationBuilder({
 
         if ((field === "widthMm" || field === "heightMm") && merged.drawingConfig?.panels) {
           if (isFreeformLayout(merged.drawingConfig)) {
-            if (field === "widthMm") {
-              merged.drawingConfig = {
-                ...merged.drawingConfig,
-                panels: distributePanelWidths(merged.widthMm, merged.drawingConfig.panels, merged.heightMm),
-              };
-            } else {
-              merged.drawingConfig = scaleFreeformConfig(
-                merged.drawingConfig,
-                c.widthMm,
-                c.heightMm,
-                merged.widthMm,
-                merged.heightMm
-              );
-            }
+            merged.drawingConfig = scaleFreeformConfig(
+              merged.drawingConfig,
+              c.widthMm,
+              c.heightMm,
+              merged.widthMm,
+              merged.heightMm
+            );
           } else if (field === "widthMm") {
             merged.drawingConfig = {
               ...merged.drawingConfig,
-              panels: distributePanelWidths(merged.widthMm, merged.drawingConfig.panels, merged.heightMm),
+              panels: scaleAutoPanelWidths(merged.widthMm, merged.drawingConfig.panels, merged.heightMm),
             };
           } else if (field === "heightMm") {
             merged.drawingConfig = {
@@ -830,9 +825,21 @@ export function QuotationBuilder({
           : 1),
       isPriceOverridden: false,
       drawingType: prod.drawingType,
-      drawingConfig: prod.defaultPanelsJson
-        ? parseDrawingConfig(prod.defaultPanelsJson, prod.drawingType, baseWidth)
-        : getDefaultDrawingConfig(prod.drawingType, baseWidth),
+      drawingConfig: (() => {
+        const parsedCfg = prod.defaultPanelsJson
+          ? parseDrawingConfig(prod.defaultPanelsJson, prod.drawingType, prod.defaultWidthMm)
+          : getDefaultDrawingConfig(prod.drawingType, prod.defaultWidthMm);
+        if (baseWidth !== prod.defaultWidthMm || baseHeight !== prod.defaultHeightMm) {
+          if (isFreeformLayout(parsedCfg)) {
+            return scaleFreeformConfig(parsedCfg, prod.defaultWidthMm, prod.defaultHeightMm, baseWidth, baseHeight);
+          }
+          return {
+            ...parsedCfg,
+            panels: scaleAutoPanelWidths(baseWidth, parsedCfg.panels, baseHeight),
+          };
+        }
+        return parsedCfg;
+      })(),
       customImageUrl: defaultImg,
       showUpvcFields: showUpvc,
       profileSystem: spec.profileSystem || "",

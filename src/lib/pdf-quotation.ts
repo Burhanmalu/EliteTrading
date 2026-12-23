@@ -1,6 +1,9 @@
 import PDFDocument from "pdfkit";
 import fs from "fs";
 import path from "path";
+import React from "react";
+import { TechnicalDrawingSvgCore } from "@/components/TechnicalDrawingSvgCore";
+import { drawSvgToPdfKit, renderReactElementToSvg } from "./svg-to-pdfkit";
 import {
   DrawingPanelConfig,
   computeVentilationFanMetrics,
@@ -502,8 +505,32 @@ export async function generateQuotationPdfBuffer(
         }
       }
 
-      const cfg = parseDrawingConfig(comp.drawingConfigJson, comp.drawingType, comp.widthMm);
       const effectiveProfileColour = quotationProfileColour || comp.profileColour || null;
+
+      // Single Source of Truth: render the exact TechnicalDrawingSvgCore SVG into PDFKit
+      try {
+        const svgMarkup = renderReactElementToSvg(
+          React.createElement(TechnicalDrawingSvgCore, {
+            widthMm: comp.widthMm,
+            heightMm: comp.heightMm,
+            drawingType: comp.drawingType,
+            drawingConfigJson: comp.drawingConfigJson,
+            profileColour: effectiveProfileColour,
+            location: comp.location,
+            code: comp.code,
+            compact: false,
+            activeViewTab: "ALL",
+            svgOnly: true,
+          })
+        );
+        if (drawSvgToPdfKit(doc, svgMarkup, boxX + 4, boxY + 4, boxW - 8, boxH - 8)) {
+          return;
+        }
+      } catch (err) {
+        console.error("SVG-to-PDF rendering fallback:", err);
+      }
+
+      const cfg = parseDrawingConfig(comp.drawingConfigJson, comp.drawingType, comp.widthMm);
       const { frameFill, frameStroke, sashFill } = resolveProfileColors(effectiveProfileColour, cfg.frameStyle);
 
       const drawPanelPatternPdf = (

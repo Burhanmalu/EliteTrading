@@ -906,6 +906,44 @@ export function distributePanelWidths(
   });
 }
 
+/**
+ * Proportionally scales AUTO-layout panel widths according to each panel's existing
+ * widthRatio (preserving unequal ratios like 65/35 or equal 33.33/33.33/33.34).
+ */
+export function scaleAutoPanelWidths(
+  totalWidthMm: number,
+  panels: DrawingPanelConfig[],
+  defaultHeightMm?: number
+): DrawingPanelConfig[] {
+  const safeTotal = Math.max(1, Number(totalWidthMm) || 100);
+  if (panels.length === 0) return panels;
+  const totalRatio = panels.reduce((s, p) => s + (p.widthRatio || 0), 0);
+  if (totalRatio <= 0) {
+    return distributePanelWidths(safeTotal, panels, defaultHeightMm);
+  }
+
+  let usedW = 0;
+  let cursorX = 0;
+  return panels.map((p, idx) => {
+    const ratio = (p.widthRatio || 1) / totalRatio;
+    const w =
+      idx === panels.length - 1
+        ? Number(Math.max(1, safeTotal - usedW).toFixed(2))
+        : Number(Math.max(1, safeTotal * ratio).toFixed(2));
+    usedW += w;
+    const updated: DrawingPanelConfig = {
+      ...p,
+      widthMm: w,
+      widthRatio: Number(ratio.toFixed(6)),
+      xMm: Number(cursorX.toFixed(2)),
+      yMm: p.yMm ?? 0,
+      heightMm: p.heightMm ?? defaultHeightMm,
+    };
+    cursorX += w;
+    return updated;
+  });
+}
+
 export interface ProfileColorPalette {
   frameFill: string;
   frameStroke: string;
