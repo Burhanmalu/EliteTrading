@@ -7,9 +7,9 @@ import { prisma } from "./prisma";
 const COOKIE_NAME = "elitetrading_session";
 
 function getAuthSecretBytes(): Uint8Array {
-  const secret = process.env.AUTH_SECRET;
+  const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
   if (secret && secret.trim().length >= 16) {
-    return new TextEncoder().encode(secret);
+    return new TextEncoder().encode(secret.trim());
   }
   if (process.env.NODE_ENV === "production" && process.env.NEXT_PHASE !== "phase-production-build") {
     throw new Error("AUTH_SECRET environment variable must be set (min 16 chars) in production.");
@@ -185,7 +185,7 @@ export async function setSessionCookie(token: string) {
     sameSite: "lax",
     path: "/",
     maxAge: 60 * 60 * 24 * 7,
-    secure: process.env.COOKIE_SECURE === "true",
+    secure: process.env.COOKIE_SECURE === "true" || process.env.VERCEL === "1",
   });
 }
 

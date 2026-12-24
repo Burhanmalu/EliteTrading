@@ -90,6 +90,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (err?.message?.includes("AUTH_SECRET")) {
+      console.error("Login configuration error: AUTH_SECRET is missing or shorter than 16 characters in production.");
+      return NextResponse.json(
+        { error: "Server authentication configuration error. Please contact administrator." },
+        { status: 500 }
+      );
+    }
+
     console.error("Login error:", error);
     return NextResponse.json(
       { error: "Internal server error" },
