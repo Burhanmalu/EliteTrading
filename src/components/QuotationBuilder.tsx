@@ -44,6 +44,7 @@ import {
   scaleFreeformConfig,
   convertAutoPanelsToFreeform,
   validatePanelLayout,
+  computePanelDimensionMetrics,
   scaleAutoPanelWidths,
   distributePanelWidths,
 } from "@/lib/drawing-types";
@@ -1830,19 +1831,25 @@ export function QuotationBuilder({
                           const panels = comp.drawingConfig.panels || [];
                           if (panels.length === 0) return null;
                           const isIndep = isFreeformLayout(comp.drawingConfig);
-                          const totalR = panels.reduce((s, p) => s + (p.widthRatio || 1), 0) || 1;
-                          const resolvedWidths = panels.map((p) => {
-                            if (p.widthMm !== undefined && p.widthMm > 0) return Number(p.widthMm);
-                            return Number(((comp.widthMm * (p.widthRatio || 1)) / totalR).toFixed(2));
-                          });
-                          const resolvedHeights = panels.map((p) =>
-                            Number(p.heightMm ?? comp.heightMm)
+                          const metrics = computePanelDimensionMetrics(
+                            panels,
+                            comp.widthMm,
+                            comp.heightMm,
+                            isIndep
                           );
-                          const sumPanelW = Number(resolvedWidths.reduce((a, b) => a + b, 0).toFixed(2));
-                          const maxPanelH = Number(Math.max(...resolvedHeights, 0).toFixed(2));
-                          const diffW = Number((comp.widthMm - sumPanelW).toFixed(2));
-                          const exceedsW = sumPanelW > comp.widthMm + 0.05;
-                          const exceedsH = maxPanelH > comp.heightMm + 0.05;
+                          const {
+                            resolvedWidths,
+                            resolvedHeights,
+                            rows: panelRows,
+                            maxRowWidthMm: sumPanelW,
+                            minRowWidthMm,
+                            widestRowIndex,
+                            narrowestRowIndex,
+                            occupiedHeightMm: maxPanelH,
+                            diffW,
+                            exceedsW,
+                            exceedsH,
+                          } = metrics;
 
                           const handleInlinePanelDimText = (
                             pIdx: number,
@@ -1866,9 +1873,10 @@ export function QuotationBuilder({
                                 : convertAutoPanelsToFreeform(panels, comp.widthMm, comp.heightMm);
                               basePanels[pIdx] = { ...basePanels[pIdx], [field]: parsed };
                               if (field === "widthMm") {
+                                const targetY = Number(basePanels[pIdx].yMm ?? 0);
                                 let cx = 0;
                                 for (let i = 0; i < basePanels.length; i++) {
-                                  if ((basePanels[i].yMm ?? 0) === 0) {
+                                  if (Math.abs(Number(basePanels[i].yMm ?? 0) - targetY) < 1) {
                                     basePanels[i] = { ...basePanels[i], xMm: Number(cx.toFixed(2)) };
                                     cx += Number(basePanels[i].widthMm ?? 0);
                                   }
@@ -2088,15 +2096,17 @@ export function QuotationBuilder({
                               >
                                 <span>
                                   {exceedsW
-                                    ? `Exceeds overall width by ${Number((sumPanelW - comp.widthMm).toFixed(2))} mm`
+                                    ? `Exceeds overall width by ${Number((sumPanelW - comp.widthMm).toFixed(2))} mm${panelRows.length > 1 ? ` (Row ${widestRowIndex})` : ""}`
                                     : exceedsH
                                     ? `Exceeds overall height by ${Number((maxPanelH - comp.heightMm).toFixed(2))} mm`
                                     : Math.abs(diffW) > 0.05
-                                    ? `Remaining width: ${diffW} mm`
-                                    : `Matched: ${sumPanelW} × ${maxPanelH} mm`}
+                                    ? `Remaining width: ${diffW} mm${panelRows.length > 1 ? ` (Row ${narrowestRowIndex})` : ""}`
+                                    : `Matched${panelRows.length > 1 ? ` (${panelRows.length} rows)` : ""}: ${sumPanelW} × ${maxPanelH} mm`}
                                 </span>
                                 <span className="font-mono">
-                                  Sum: {sumPanelW} / {comp.widthMm} mm
+                                  {panelRows.length > 1
+                                    ? `Row ${exceedsW ? `max: ${sumPanelW}` : `min: ${minRowWidthMm}`} / ${comp.widthMm} mm`
+                                    : `Sum: ${sumPanelW} / ${comp.widthMm} mm`}
                                 </span>
                               </div>
                             </div>

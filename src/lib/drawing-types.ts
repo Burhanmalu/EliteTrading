@@ -980,3 +980,110 @@ export function resolveProfileColors(
   if (c.includes("brown")) return { frameFill: "#6d4c41", frameStroke: "#3e2723", sashFill: "#795548" };
   return { frameFill: defaultFrameFill, frameStroke: defaultFrameStroke, sashFill: defaultSashFill };
 }
+
+export interface PanelRowMetric {
+  rowIndex: number;
+  yMm: number;
+  widthSumMm: number;
+}
+
+export interface PanelDimensionMetrics {
+  resolvedWidths: number[];
+  resolvedHeights: number[];
+  rows: PanelRowMetric[];
+  maxRowWidthMm: number;
+  minRowWidthMm: number;
+  widestRowIndex: number;
+  narrowestRowIndex: number;
+  occupiedHeightMm: number;
+  diffW: number;
+  exceedsW: boolean;
+  exceedsH: boolean;
+}
+
+/**
+ * Computes horizontal row-by-row width sums and occupied vertical height
+ * so stacked rows (e.g. transoms + main panels) validate independently against overallWidthMm.
+ */
+export function computePanelDimensionMetrics(
+  panels: DrawingPanelConfig[],
+  overallWidthMm: number,
+  overallHeightMm: number,
+  isFreeform: boolean
+): PanelDimensionMetrics {
+  const totalR = panels.reduce((s, p) => s + (p.widthRatio || 1), 0) || 1;
+  const resolvedWidths = panels.map((p) => {
+    if (p.widthMm !== undefined && p.widthMm > 0) return Number(p.widthMm);
+    return Number(((overallWidthMm * (p.widthRatio || 1)) / totalR).toFixed(2));
+  });
+  const resolvedHeights = panels.map((p) => Number(p.heightMm ?? overallHeightMm));
+
+  // Group panels by horizontal row (using yMm in freeform mode; single row in AUTO mode)
+  const rowBuckets: Array<{ yMm: number; widthSumMm: number }> = [];
+  if (!isFreeform) {
+    const sum = Number(resolvedWidths.reduce((a, b) => a + b, 0).toFixed(2));
+    rowBuckets.push({ yMm: 0, widthSumMm: sum });
+  } else {
+    panels.forEach((p, idx) => {
+      const y = Number(p.yMm ?? 0);
+      const bucket = rowBuckets.find((b) => Math.abs(b.yMm - y) < 1);
+      if (bucket) {
+        bucket.widthSumMm = Number((bucket.widthSumMm + resolvedWidths[idx]).toFixed(2));
+      } else {
+        rowBuckets.push({ yMm: y, widthSumMm: resolvedWidths[idx] });
+      }
+    });
+    rowBuckets.sort((a, b) => a.yMm - b.yMm);
+  }
+
+  const rows: PanelRowMetric[] = rowBuckets.map((b, i) => ({
+    rowIndex: i + 1,
+    yMm: Number(b.yMm.toFixed(2)),
+    widthSumMm: Number(b.widthSumMm.toFixed(2)),
+  }));
+
+  let maxRowWidthMm = 0;
+  let minRowWidthMm = rows.length > 0 ? rows[0].widthSumMm : 0;
+  let widestRowIndex = 1;
+  let narrowestRowIndex = 1;
+
+  for (const r of rows) {
+    if (r.widthSumMm > maxRowWidthMm) {
+      maxRowWidthMm = r.widthSumMm;
+      widestRowIndex = r.rowIndex;
+    }
+    if (r.widthSumMm < minRowWidthMm) {
+      minRowWidthMm = r.widthSumMm;
+      narrowestRowIndex = r.rowIndex;
+    }
+  }
+
+  const occupiedHeightMm = isFreeform
+    ? Number(
+        Math.max(
+          ...panels.map((p, idx) => Number(p.yMm ?? 0) + resolvedHeights[idx]),
+          0
+        ).toFixed(2)
+      )
+    : Number(Math.max(...resolvedHeights, 0).toFixed(2));
+
+  const exceedsW = maxRowWidthMm > overallWidthMm + 0.05;
+  const exceedsH = occupiedHeightMm > overallHeightMm + 0.05;
+  const diffW = exceedsW
+    ? Number((overallWidthMm - maxRowWidthMm).toFixed(2))
+    : Number((overallWidthMm - minRowWidthMm).toFixed(2));
+
+  return {
+    resolvedWidths,
+    resolvedHeights,
+    rows,
+    maxRowWidthMm,
+    minRowWidthMm,
+    widestRowIndex,
+    narrowestRowIndex,
+    occupiedHeightMm,
+    diffW,
+    exceedsW,
+    exceedsH,
+  };
+}
