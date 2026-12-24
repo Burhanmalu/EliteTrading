@@ -5,9 +5,17 @@ import bcrypt from "bcryptjs";
 import { prisma } from "./prisma";
 
 const COOKIE_NAME = "elitetrading_session";
-const SECRET_KEY = new TextEncoder().encode(
-  process.env.AUTH_SECRET || "elitetrading-erp-super-secret-key-2026-prod"
-);
+
+function getAuthSecretBytes(): Uint8Array {
+  const secret = process.env.AUTH_SECRET;
+  if (secret && secret.trim().length >= 16) {
+    return new TextEncoder().encode(secret);
+  }
+  if (process.env.NODE_ENV === "production" && process.env.NEXT_PHASE !== "phase-production-build") {
+    throw new Error("AUTH_SECRET environment variable must be set (min 16 chars) in production.");
+  }
+  return new TextEncoder().encode("dev-only-elitetrading-session-secret");
+}
 
 export interface SessionUser {
   id: string;
@@ -36,12 +44,12 @@ export async function signSessionToken(user: SessionUser): Promise<string> {
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("7d")
-    .sign(SECRET_KEY);
+    .sign(getAuthSecretBytes());
 }
 
 export async function verifySessionToken(token: string): Promise<SessionUser | null> {
   try {
-    const { payload } = await jwtVerify(token, SECRET_KEY);
+    const { payload } = await jwtVerify(token, getAuthSecretBytes());
     if (!payload.sub) return null;
     return {
       id: String(payload.sub),

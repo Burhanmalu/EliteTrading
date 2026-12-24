@@ -43,23 +43,29 @@ export default async function QuotationDetailPage({
   ]);
 
   const isFinance = canAccessFinance(user);
-  let sanitizedQuotation: any = JSON.parse(JSON.stringify(quotation));
+  const sanitizedQuotation = JSON.parse(JSON.stringify(quotation)) as Record<string, unknown> & {
+    components: Array<Record<string, unknown>>;
+  };
   if (!isFinance) {
-    const { totalPurchaseCost, totalGrossProfit, overallProfitMargin, ...qRest } = sanitizedQuotation;
-    sanitizedQuotation = {
-      ...qRest,
-      components: sanitizedQuotation.components.map((c: any) => {
-        const { purchasePrice, ...cRest } = c;
-        return cRest;
-      }),
-    };
+    delete sanitizedQuotation.totalPurchaseCost;
+    delete sanitizedQuotation.totalGrossProfit;
+    delete sanitizedQuotation.overallProfitMargin;
+    sanitizedQuotation.components = sanitizedQuotation.components.map((c) => {
+      const cCopy = { ...c };
+      delete cCopy.purchasePrice;
+      return cCopy;
+    });
   }
 
   return (
     <ErpShell user={user}>
       <Suspense fallback={<div className="p-6 text-[#73786D]">Loading quotation...</div>}>
         <QuotationViewClient
-          quotation={sanitizedQuotation}
+          quotation={
+            sanitizedQuotation as unknown as React.ComponentProps<
+              typeof QuotationViewClient
+            >["quotation"]
+          }
           company={JSON.parse(JSON.stringify(companyData))}
           revisions={JSON.parse(JSON.stringify(revisions))}
         />

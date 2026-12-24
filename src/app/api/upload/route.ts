@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { writeFile, mkdir } from "fs/promises";
+import { saveStoredFile, validateFileContent } from "@/lib/file-storage";
 import path from "path";
 
 const ALLOWED_EXT = new Set([".png", ".jpg", ".jpeg", ".svg", ".webp"]);
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
@@ -16,6 +17,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
     }
 
+    if (file.size <= 0) {
+      return NextResponse.json({ error: "Uploaded file is empty" }, { status: 400 });
+    }
+
+    if (file.size > MAX_UPLOAD_BYTES) {
+      return NextResponse.json({ error: "File size exceeds 10 MB limit" }, { status: 400 });
+    }
+
     const ext = path.extname(file.name).toLowerCase();
     if (!ALLOWED_EXT.has(ext)) {
       return NextResponse.json(
@@ -24,20 +33,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const bytes = await file.arrayBuffer();
-    const buffer = Buffer.from(bytes);
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const validationErr = validateFileContent(buffer, ext);
+    if (validationErr) {
+      return NextResponse.json({ error: validationErr }, { status: 400 });
+    }
 
-    const uploadDir = path.join(process.cwd(), "public", "uploads");
-    await mkdir(uploadDir, { recursive: true });
+    const saved = await saveStoredFile({
+      category: "UPLOAD",
+      originalName: file.name,
+      buffer,
+    });
 
-    const safeName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-    const filePath = path.join(uploadDir, safeName);
-    await writeFile(filePath, buffer);
-
-    return NextResponse.json({ url: `/uploads/${safeName}` }, { status: 201 });
+    return NextResponse.json({ url: saved.url }, { status: 201 });
   } catch (error) {
     console.error("Upload error:", error);
     return NextResponse.json({ error: "Upload failed" }, { status: 500 });
   }
 }
-

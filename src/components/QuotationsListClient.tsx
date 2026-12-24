@@ -132,7 +132,8 @@ export function QuotationsListClient() {
   }, [whatsAppError]);
 
   useEffect(() => {
-    setMounted(true);
+    const t = setTimeout(() => setMounted(true), 0);
+    return () => clearTimeout(t);
   }, []);
 
   const updatePopoverPosition = useCallback((targetEl: HTMLElement, quote: QuotationRow) => {
@@ -142,7 +143,7 @@ export function QuotationsListClient() {
     const spaceBelow = window.innerHeight - rect.bottom;
     const openUpward = spaceBelow < dropdownHeight && rect.top > dropdownHeight;
 
-    let top = openUpward ? rect.top - dropdownHeight - 6 : rect.bottom + 6;
+    const top = openUpward ? rect.top - dropdownHeight - 6 : rect.bottom + 6;
     let left = rect.left;
 
     // Viewport horizontal clamping

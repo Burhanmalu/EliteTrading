@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import fs from "fs";
 import path from "path";
 import { prisma } from "@/lib/prisma";
 import { getSession, hasPermission, logActivity } from "@/lib/auth";
+import { deleteStoredFile } from "@/lib/file-storage";
 
 export async function PATCH(
   req: NextRequest,
@@ -177,31 +177,19 @@ export async function DELETE(
       if (refProd === 0 && refComp === 0) {
         const safeName = path.basename(existing.cadFileUrl.split("?")[0]);
         const diskPath = path.join(process.cwd(), "storage", "cad-uploads", safeName);
-        if (fs.existsSync(diskPath)) {
-          try {
-            fs.unlinkSync(diskPath);
-          } catch {
-            // ignore unlink errors
-          }
-        }
+        await deleteStoredFile(`cad-uploads/${safeName}`, diskPath);
       }
     }
 
-    // Safely clean up product images under public/uploads if unreferenced
+    // Safely clean up product images under /uploads or /api/uploads if unreferenced
     for (const img of existing.images || []) {
-      if (img.url && img.url.startsWith("/uploads/")) {
+      if (img.url && (img.url.startsWith("/uploads/") || img.url.startsWith("/api/uploads/"))) {
         const refImg = await prisma.productImage.count({ where: { url: img.url } });
         const refComp = await prisma.quotationComponent.count({ where: { customImageUrl: img.url } });
         if (refImg === 0 && refComp === 0) {
           const safeName = path.basename(img.url.split("?")[0]);
           const diskPath = path.join(process.cwd(), "public", "uploads", safeName);
-          if (fs.existsSync(diskPath)) {
-            try {
-              fs.unlinkSync(diskPath);
-            } catch {
-              // ignore unlink errors
-            }
-          }
+          await deleteStoredFile(`uploads/${safeName}`, diskPath);
         }
       }
     }

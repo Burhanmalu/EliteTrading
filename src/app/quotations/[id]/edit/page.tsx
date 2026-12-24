@@ -22,16 +22,18 @@ export default async function EditQuotationPage({
   if (!quotation) notFound();
 
   const isFinance = canAccessFinance(user);
-  let serialized: any = JSON.parse(JSON.stringify(quotation));
+  const serialized = JSON.parse(JSON.stringify(quotation)) as Record<string, unknown> & {
+    components: Array<Record<string, unknown>>;
+  };
   if (!isFinance) {
-    const { totalPurchaseCost, totalGrossProfit, overallProfitMargin, ...qRest } = serialized;
-    serialized = {
-      ...qRest,
-      components: serialized.components.map((c: any) => {
-        const { purchasePrice, ...cRest } = c;
-        return cRest;
-      }),
-    };
+    delete serialized.totalPurchaseCost;
+    delete serialized.totalGrossProfit;
+    delete serialized.overallProfitMargin;
+    serialized.components = serialized.components.map((c) => {
+      const cCopy = { ...c };
+      delete cCopy.purchasePrice;
+      return cCopy;
+    });
   }
 
   return (

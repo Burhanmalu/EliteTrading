@@ -399,3 +399,17 @@ model ActivityLog {
   @@index([createdAt])
   @@index([entityType])
 }
+
+model StoredFile {
+  id           String   @id @default(cuid())
+  storageKey   String   @unique
+  category     String   @default("UPLOAD") // UPLOAD | CAD
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  dataBase64   String
+  createdAt    DateTime @default(now())
+
+  @@index([category])
+  @@index([createdAt])
+}

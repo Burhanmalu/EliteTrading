@@ -101,7 +101,7 @@ export interface DrawingEditorModalProps {
   categories: Array<{ id: string; name: string }>;
   brands: Array<{ id: string; name: string }>;
   submitLabel?: string;
-  onSave: (payload: any) => Promise<void>;
+  onSave: (payload: Record<string, unknown>) => Promise<void>;
 }
 
 export function DrawingEditorModal({
@@ -151,56 +151,59 @@ export function DrawingEditorModal({
 
   useEffect(() => {
     if (!open) return;
-    if (product) {
-      setForm({
-        code: product.code || "",
-        name: product.name || "",
-        categoryId: product.categoryId || categories[0]?.id || "",
-        brandId: product.brandId || "",
-        drawingType: product.drawingType || "SLIDING_3_TRACK_WINDOW",
-        defaultWidthMm: product.defaultWidthMm || 1800,
-        defaultHeightMm: product.defaultHeightMm || 1500,
-        defaultRatePerSqFt: product.defaultRatePerSqFt || 550,
-        description: product.description || "",
-        isActive: product.isActive ?? true,
-        designMode: product.designMode === "UPLOAD" ? "UPLOAD" : "MANUAL",
-        cadFileUrl: product.cadFileUrl || null,
-        cadFileName: product.cadFileName || null,
-        cadFileFormat: product.cadFileFormat || null,
-        cadFileSize: product.cadFileSize ?? null,
-      });
-      setUploadError(null);
-      setUploadProgress(0);
+    const t = setTimeout(() => {
+      if (product) {
+        setForm({
+          code: product.code || "",
+          name: product.name || "",
+          categoryId: product.categoryId || categories[0]?.id || "",
+          brandId: product.brandId || "",
+          drawingType: product.drawingType || "SLIDING_3_TRACK_WINDOW",
+          defaultWidthMm: product.defaultWidthMm || 1800,
+          defaultHeightMm: product.defaultHeightMm || 1500,
+          defaultRatePerSqFt: product.defaultRatePerSqFt || 550,
+          description: product.description || "",
+          isActive: product.isActive ?? true,
+          designMode: product.designMode === "UPLOAD" ? "UPLOAD" : "MANUAL",
+          cadFileUrl: product.cadFileUrl || null,
+          cadFileName: product.cadFileName || null,
+          cadFileFormat: product.cadFileFormat || null,
+          cadFileSize: product.cadFileSize ?? null,
+        });
+        setUploadError(null);
+        setUploadProgress(0);
 
-      const cfg = parseDrawingConfig(
-        product.defaultPanelsJson,
-        product.drawingType || "SLIDING_3_TRACK_WINDOW",
-        product.defaultWidthMm || 1800
-      );
-      setDrawingConfig(cfg);
-    } else {
-      const defaultType = "SLIDING_3_TRACK_WINDOW";
-      setForm({
-        code: "",
-        name: "",
-        categoryId: categories[0]?.id || "",
-        brandId: "",
-        drawingType: defaultType,
-        defaultWidthMm: 1800,
-        defaultHeightMm: 1500,
-        defaultRatePerSqFt: 550,
-        description: "",
-        isActive: true,
-        designMode: "MANUAL",
-        cadFileUrl: null,
-        cadFileName: null,
-        cadFileFormat: null,
-        cadFileSize: null,
-      });
-      setUploadError(null);
-      setUploadProgress(0);
-      setDrawingConfig(getDefaultDrawingConfig(defaultType, 1800));
-    }
+        const cfg = parseDrawingConfig(
+          product.defaultPanelsJson,
+          product.drawingType || "SLIDING_3_TRACK_WINDOW",
+          product.defaultWidthMm || 1800
+        );
+        setDrawingConfig(cfg);
+      } else {
+        const defaultType = "SLIDING_3_TRACK_WINDOW";
+        setForm({
+          code: "",
+          name: "",
+          categoryId: categories[0]?.id || "",
+          brandId: "",
+          drawingType: defaultType,
+          defaultWidthMm: 1800,
+          defaultHeightMm: 1500,
+          defaultRatePerSqFt: 550,
+          description: "",
+          isActive: true,
+          designMode: "MANUAL",
+          cadFileUrl: null,
+          cadFileName: null,
+          cadFileFormat: null,
+          cadFileSize: null,
+        });
+        setUploadError(null);
+        setUploadProgress(0);
+        setDrawingConfig(getDefaultDrawingConfig(defaultType, 1800));
+      }
+    }, 0);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, product?.id, product?.code]);
 
@@ -904,7 +907,10 @@ export function DrawingEditorModal({
                   <select
                     value={drawingConfig.frameStyle || "UPVC"}
                     onChange={(e) =>
-                      setDrawingConfig({ ...drawingConfig, frameStyle: e.target.value as any })
+                      setDrawingConfig({
+                        ...drawingConfig,
+                        frameStyle: e.target.value as DrawingConfig["frameStyle"],
+                      })
                     }
                     className="w-full px-2.5 py-1.5 text-xs rounded border border-slate-300 bg-white"
                   >

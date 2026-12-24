@@ -4,6 +4,7 @@ import path from "path";
 import React from "react";
 import { TechnicalDrawingSvgCore } from "@/components/TechnicalDrawingSvgCore";
 import { drawSvgToPdfKit, renderReactElementToSvg } from "./svg-to-pdfkit";
+import { readStoredFile } from "./file-storage";
 import {
   DrawingPanelConfig,
   computeVentilationFanMetrics,
@@ -139,6 +140,37 @@ export async function generateQuotationPdfBuffer(
   quotation: PdfQuotationData,
   company: PdfCompanyData
 ): Promise<Buffer> {
+  // Preload PostgreSQL/disk stored assets so PDFKit works in serverless environments
+  const assetCache = new Map<string, Buffer>();
+  const candidateUrls = [
+    company.logoUrl,
+    company.pdfHeaderLogoUrl,
+    company.signatureImageUrl,
+    company.stampImageUrl,
+    ...quotation.components.map((c) => c.customImageUrl),
+  ].filter((u): u is string => Boolean(u && typeof u === "string"));
+
+  await Promise.all(
+    Array.from(new Set(candidateUrls)).map(async (rawUrl) => {
+      const cleanUrl = rawUrl.split("?")[0];
+      const safeName = path.basename(decodeURIComponent(cleanUrl));
+      if (!safeName) return;
+      if (cleanUrl.startsWith("/api/cad-files/")) {
+        const found = await readStoredFile(
+          `cad-uploads/${safeName}`,
+          path.join(process.cwd(), "storage", "cad-uploads", safeName)
+        );
+        if (found) assetCache.set(cleanUrl, found.data);
+      } else if (cleanUrl.startsWith("/api/uploads/") || cleanUrl.startsWith("/uploads/")) {
+        const found = await readStoredFile(
+          `uploads/${safeName}`,
+          path.join(process.cwd(), "public", "uploads", safeName)
+        );
+        if (found) assetCache.set(cleanUrl, found.data);
+      }
+    })
+  );
+
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: "A4",
@@ -186,7 +218,17 @@ export async function generateQuotationPdfBuffer(
 
     const drawAssetImage = (imgUrl: string | null | undefined, x: number, y: number, w: number, h: number): boolean => {
       if (!imgUrl || imgUrl.endsWith(".svg")) return false;
-      const localPath = path.join(process.cwd(), "public", imgUrl.replace(/^\//, ""));
+      const cleanUrl = imgUrl.split("?")[0];
+      const cached = assetCache.get(cleanUrl);
+      if (cached) {
+        try {
+          doc.image(cached, x, y, { fit: [w, h] });
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      const localPath = path.join(process.cwd(), "public", cleanUrl.replace(/^\//, ""));
       if (!fs.existsSync(localPath)) return false;
       try {
         doc.image(localPath, x, y, { fit: [w, h] });
@@ -444,12 +486,27 @@ export async function generateQuotationPdfBuffer(
         const localPath = isCadUpload
           ? path.join(process.cwd(), "storage", "cad-uploads", path.basename(cleanUrl))
           : path.join(process.cwd(), "public", cleanUrl.replace(/^\//, ""));
+        const cachedBuf = assetCache.get(cleanUrl);
         const lowerUrl = cleanUrl.toLowerCase();
         const isRaster = lowerUrl.endsWith(".png") || lowerUrl.endsWith(".jpg") || lowerUrl.endsWith(".jpeg");
 
-        if (isRaster && fs.existsSync(localPath)) {
+        if (lowerUrl.endsWith(".svg") && cachedBuf) {
+          if (drawSvgToPdfKit(doc, cachedBuf.toString("utf8"), boxX + 8, boxY + 8, boxW - 16, boxH - 22)) {
+            doc
+              .fillColor(SLATE_DARK)
+              .font("Helvetica-Bold")
+              .fontSize(7.5)
+              .text(`${comp.widthMm} mm (W) x ${comp.heightMm} mm (H)`, boxX, boxY + boxH - 14, {
+                width: boxW,
+                align: "center",
+              });
+            return;
+          }
+        }
+
+        if (isRaster && (cachedBuf || fs.existsSync(localPath))) {
           try {
-            doc.image(localPath, boxX + 20, boxY + 18, {
+            doc.image(cachedBuf ?? localPath, boxX + 20, boxY + 18, {
               fit: [boxW - 30, boxH - 40],
               align: "center",
               valign: "center",
@@ -803,12 +860,12 @@ export async function generateQuotationPdfBuffer(
             mat === "WOOD"
               ? "#e6c79c"
               : mat === "ALUMINIUM"
-              ? "#cbd5e1"
-              : mat === "UPVC_PANEL"
-              ? "#f1f5f9"
-              : mat === "MESH"
-              ? "#f8fafc"
-              : "#e0f2fe";
+                ? "#cbd5e1"
+                : mat === "UPVC_PANEL"
+                  ? "#f1f5f9"
+                  : mat === "MESH"
+                    ? "#f8fafc"
+                    : "#e0f2fe";
           const stroke = mat === "WOOD" ? "#7c4a1d" : "#64748b";
 
           doc.rect(px, py, pw, ph).lineWidth(0.8).fillAndStroke(sashFill, frameStroke);
@@ -827,12 +884,12 @@ export async function generateQuotationPdfBuffer(
                 sec.material === "WOOD"
                   ? "#e6c79c"
                   : sec.material === "ALUMINIUM"
-                  ? "#cbd5e1"
-                  : sec.material === "UPVC_PANEL"
-                  ? "#f1f5f9"
-                  : sec.material === "MESH"
-                  ? "#f8fafc"
-                  : "#e0f2fe";
+                    ? "#cbd5e1"
+                    : sec.material === "UPVC_PANEL"
+                      ? "#f1f5f9"
+                      : sec.material === "MESH"
+                        ? "#f8fafc"
+                        : "#e0f2fe";
               const ss = sec.material === "WOOD" ? "#7c4a1d" : "#334155";
               doc.rect(gx, sy, gw, sh).lineWidth(0.8).fillAndStroke(sf, ss);
               if (gw >= 26 && sh >= 12) {
@@ -1172,12 +1229,12 @@ export async function generateQuotationPdfBuffer(
           mat === "WOOD"
             ? "#e6c79c"
             : mat === "ALUMINIUM"
-            ? "#cbd5e1"
-            : mat === "UPVC_PANEL"
-            ? "#f1f5f9"
-            : panel.kind === "SLIDE_MESH"
-            ? "#f8fafc"
-            : "#e0f2fe";
+              ? "#cbd5e1"
+              : mat === "UPVC_PANEL"
+                ? "#f1f5f9"
+                : panel.kind === "SLIDE_MESH"
+                  ? "#f8fafc"
+                  : "#e0f2fe";
         doc
           .rect(gx, gy, gw, gh)
           .fillAndStroke(glassFill, "#64748b");
@@ -1384,10 +1441,10 @@ export async function generateQuotationPdfBuffer(
           (comp.drawingType.includes("4_TRACK")
             ? 4
             : comp.drawingType.includes("3_TRACK") || (comp.track && comp.track.includes("3 Track"))
-            ? 3
-            : comp.drawingType.includes("2_TRACK") || (comp.track && comp.track.includes("2 Track"))
-            ? 2
-            : 1);
+              ? 3
+              : comp.drawingType.includes("2_TRACK") || (comp.track && comp.track.includes("2 Track"))
+                ? 2
+                : 1);
 
         const frameDepthMm = cfg.frameDepthMm ?? getProductFrameDepthMm(comp.track, trackCount, cfg.frameStyle);
         const topH = Math.min(26, Math.max(16, topViewBoxH * 0.45));
@@ -1424,10 +1481,10 @@ export async function generateQuotationPdfBuffer(
             trackCount === 4
               ? (pIdx % 4) + 1
               : trackCount === 3
-              ? (pIdx % 3) + 1
-              : trackCount === 2
-              ? (pIdx % 2) + 1
-              : 1;
+                ? (pIdx % 3) + 1
+                : trackCount === 2
+                  ? (pIdx % 2) + 1
+                  : 1;
           const ty = topY + assignedTrack * trackSpacing;
           const isMesh = p.kind === "SLIDE_MESH";
 
@@ -2527,80 +2584,80 @@ export async function generateQuotationPdfBuffer(
       }
     } else {
       for (const item of TERMS_CLAUSES) {
-      const clauseH = computeClauseHeight(item);
-      ensureTermsSpace(clauseH);
+        const clauseH = computeClauseHeight(item);
+        ensureTermsSpace(clauseH);
 
-      if (item.subItems) {
-        // Draw Number & Bold Label
-        doc
-          .fillColor(ACCENT)
-          .font("Helvetica-Bold")
-          .fontSize(8.5)
-          .text(item.num, MARGIN, ty, { width: 22 });
-        doc
-          .fillColor(NAVY)
-          .font("Helvetica-Bold")
-          .fontSize(8.5)
-          .text(item.boldHeading || "", MARGIN + 22, ty);
-        ty = doc.y + 3;
-
-        // Draw Sub-items (i, ii, iii, iv) with clean indentation
-        for (const sub of item.subItems) {
+        if (item.subItems) {
+          // Draw Number & Bold Label
           doc
             .fillColor(ACCENT)
             .font("Helvetica-Bold")
             .fontSize(8.5)
-            .text(sub.label, MARGIN + 36, ty, { width: 18 });
-          doc
-            .fillColor(SLATE_DARK)
-            .font("Helvetica")
-            .fontSize(8.5)
-            .text(sub.text, MARGIN + 54, ty, {
-              width: CONTENT_W - 54,
-              lineGap: 2,
-            });
-          ty = doc.y + 3;
-        }
-
-        // Draw Note if present
-        if (item.noteText) {
-          ty += 2;
+            .text(item.num, MARGIN, ty, { width: 22 });
           doc
             .fillColor(NAVY)
             .font("Helvetica-Bold")
             .fontSize(8.5)
-            .text("Note: ", MARGIN + 36, ty, { continued: true });
+            .text(item.boldHeading || "", MARGIN + 22, ty);
+          ty = doc.y + 3;
+
+          // Draw Sub-items (i, ii, iii, iv) with clean indentation
+          for (const sub of item.subItems) {
+            doc
+              .fillColor(ACCENT)
+              .font("Helvetica-Bold")
+              .fontSize(8.5)
+              .text(sub.label, MARGIN + 36, ty, { width: 18 });
+            doc
+              .fillColor(SLATE_DARK)
+              .font("Helvetica")
+              .fontSize(8.5)
+              .text(sub.text, MARGIN + 54, ty, {
+                width: CONTENT_W - 54,
+                lineGap: 2,
+              });
+            ty = doc.y + 3;
+          }
+
+          // Draw Note if present
+          if (item.noteText) {
+            ty += 2;
+            doc
+              .fillColor(NAVY)
+              .font("Helvetica-Bold")
+              .fontSize(8.5)
+              .text("Note: ", MARGIN + 36, ty, { continued: true });
+            doc
+              .fillColor(SLATE_DARK)
+              .font("Helvetica")
+              .fontSize(8.5)
+              .text(item.noteText, {
+                width: CONTENT_W - 36,
+                lineGap: 2,
+              });
+            ty = doc.y + 3;
+          }
+
+          ty += 4;
+        } else {
+          // Regular numbered clause
+          doc
+            .fillColor(ACCENT)
+            .font("Helvetica-Bold")
+            .fontSize(8.5)
+            .text(item.num, MARGIN, ty, { width: 22 });
+
           doc
             .fillColor(SLATE_DARK)
             .font("Helvetica")
             .fontSize(8.5)
-            .text(item.noteText, {
-              width: CONTENT_W - 36,
-              lineGap: 2,
+            .text(item.text || "", MARGIN + 22, ty, {
+              width: CONTENT_W - 22,
+              lineGap: 2.2,
             });
-          ty = doc.y + 3;
+
+          ty = doc.y + 5;
         }
-
-        ty += 4;
-      } else {
-        // Regular numbered clause
-        doc
-          .fillColor(ACCENT)
-          .font("Helvetica-Bold")
-          .fontSize(8.5)
-          .text(item.num, MARGIN, ty, { width: 22 });
-
-        doc
-          .fillColor(SLATE_DARK)
-          .font("Helvetica")
-          .fontSize(8.5)
-          .text(item.text || "", MARGIN + 22, ty, {
-            width: CONTENT_W - 22,
-            lineGap: 2.2,
-          });
-
-        ty = doc.y + 5;
-      }
       }
     }
 

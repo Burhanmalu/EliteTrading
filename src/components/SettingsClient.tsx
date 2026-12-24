@@ -152,43 +152,14 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
 
   // Drawing Editor modal & filters
   const [editorModalOpen, setEditorModalOpen] = useState(false);
-  const [editorProduct, setEditorProduct] = useState<any>(null);
+  const [editorProduct, setEditorProduct] = useState<
+    React.ComponentProps<typeof DrawingEditorModal>["product"]
+  >(null);
   const [productSearch, setProductSearch] = useState("");
   const [productCatFilter, setProductCatFilter] = useState("ALL");
   const [productBrandFilter, setProductBrandFilter] = useState("ALL");
 
-  const handleSaveProductTemplate = async (payload: any) => {
-    try {
-      if (payload.id) {
-        const res = await fetch(`/api/products/${payload.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || "Failed to update product");
-        }
-      } else {
-        const res = await fetch("/api/products", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || "Failed to create product");
-        }
-      }
-      notify("Product template saved successfully!");
-      setEditorModalOpen(false);
-      loadAll();
-    } catch (err: any) {
-      alert(err.message || "Failed to save product template");
-    }
-  };
-
-  const loadAll = useCallback(async () => {
+  const loadAll = async () => {
     try {
       const [setRes, prodRes] = await Promise.all([
         fetch("/api/settings")
@@ -227,11 +198,45 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
     } catch (err) {
       console.error("Failed to load settings data:", err);
     }
-  }, []);
+  };
 
   useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+    const t = setTimeout(() => {
+      void loadAll();
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
+
+  const handleSaveProductTemplate = async (payload: Record<string, unknown>) => {
+    try {
+      if (payload.id) {
+        const res = await fetch(`/api/products/${String(payload.id)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || "Failed to update product");
+        }
+      } else {
+        const res = await fetch("/api/products", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || "Failed to create product");
+        }
+      }
+      notify("Product template saved successfully!");
+      setEditorModalOpen(false);
+      void loadAll();
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Failed to save product template");
+    }
+  };
 
   const notify = (text: string) => {
     setMsg(text);
@@ -1054,7 +1059,11 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                           <button
                             type="button"
                             onClick={() => {
-                              setEditorProduct(p);
+                              setEditorProduct(
+                                p as unknown as React.ComponentProps<
+                                  typeof DrawingEditorModal
+                                >["product"]
+                              );
                               setEditorModalOpen(true);
                             }}
                             className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5D7043]/10 text-[#5D7043] text-xs font-semibold hover:bg-[#5D7043] hover:text-white transition"
@@ -1146,8 +1155,8 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
               open={editorModalOpen}
               onClose={() => setEditorModalOpen(false)}
               product={editorProduct}
-              categories={categories as any}
-              brands={brands as any}
+              categories={categories as unknown as Array<{ id: string; name: string }>}
+              brands={brands as unknown as Array<{ id: string; name: string }>}
               onSave={handleSaveProductTemplate}
             />
 

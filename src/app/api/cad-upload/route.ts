@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession, hasPermission } from "@/lib/auth";
-import { writeFile, mkdir } from "fs/promises";
+import { saveStoredFile, validateFileContent } from "@/lib/file-storage";
 import path from "path";
 
 const ALLOWED_EXTENSIONS = new Set([".dwg", ".dxf", ".svg", ".pdf", ".png", ".jpg", ".jpeg"]);
@@ -47,24 +47,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const bytes = await file.arrayBuffer();
-    const buffer = Buffer.from(bytes);
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const validationErr = validateFileContent(buffer, ext);
+    if (validationErr) {
+      return NextResponse.json({ error: validationErr }, { status: 400 });
+    }
 
-    // Store outside public/ so private storage paths are never exposed directly
-    const storageDir = path.join(process.cwd(), "storage", "cad-uploads");
-    await mkdir(storageDir, { recursive: true });
-
-    const safeBase = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const storedName = `${Date.now()}-${safeBase}`;
-    const fullPath = path.join(storageDir, storedName);
-    await writeFile(fullPath, buffer);
+    const saved = await saveStoredFile({
+      category: "CAD",
+      originalName: file.name,
+      buffer,
+    });
 
     return NextResponse.json(
       {
-        cadFileUrl: `/api/cad-files/${encodeURIComponent(storedName)}`,
+        cadFileUrl: saved.url,
         cadFileName: file.name,
         cadFileFormat: normalizeFormat(ext),
-        cadFileSize: buffer.length,
+        cadFileSize: saved.sizeBytes,
       },
       { status: 201 }
     );

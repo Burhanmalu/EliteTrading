@@ -1,4 +1,4 @@
-const net = require("net");
+import net from "net";
 
 const targetHost = "ep-green-mouse-bd0m0n4p.c-8.us-east-2.aws.neon.tech";
 
@@ -7,10 +7,10 @@ const server = net.createServer((clientSocket) => {
   clientSocket.pipe(upstream);
   upstream.pipe(clientSocket);
 
-  upstream.on("error", (err) => {
+  upstream.on("error", () => {
     clientSocket.destroy();
   });
-  clientSocket.on("error", (err) => {
+  clientSocket.on("error", () => {
     upstream.destroy();
   });
 });

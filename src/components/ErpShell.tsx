@@ -67,8 +67,8 @@ export function ErpShell({
   useEffect(() => {
     const q = searchQuery.trim();
     if (q.length < 2) {
-      setSearchResults(null);
-      return;
+      const clearTimer = setTimeout(() => setSearchResults(null), 0);
+      return () => clearTimeout(clearTimer);
     }
     const timer = setTimeout(async () => {
       try {
@@ -139,7 +139,7 @@ export function ErpShell({
 
         <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto">
           {NAV_ITEMS.filter((item) => {
-            if ((item as any).financeOnly) {
+            if ((item as { financeOnly?: boolean }).financeOnly) {
               const canFinance =
                 user.roleName === "ADMIN" ||
                 user.roleName === "FINANCE" ||

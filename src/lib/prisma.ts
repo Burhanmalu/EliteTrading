@@ -13,9 +13,10 @@ const globalForPrisma = globalThis as unknown as {
 };
 
 // Clean connection URL for pg adapter (remove conflicting sslmode parameter so custom ssl options apply)
-const rawUrl =
-  process.env.DATABASE_URL ||
-  "postgresql://neondb_owner:npg_6aqhr5TjOCAW@ep-green-mouse-bd0m0n4p-pooler.c-8.us-east-2.aws.neon.tech:5432/neondb?sslmode=require";
+const rawUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || "";
+if (!rawUrl) {
+  throw new Error("Database connection string missing: set DATABASE_URL or POSTGRES_URL.");
+}
 
 const cleanUrl = rawUrl.replace(/([?&])sslmode=[^&]+&?/g, "$1").replace(/[?&]$/, "");
 
@@ -49,8 +50,6 @@ export const prisma =
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
   });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.pgPool = pool;
-  globalForPrisma.prismaAdapter = adapter;
-  globalForPrisma.prisma = prisma;
-}
+globalForPrisma.pgPool = pool;
+globalForPrisma.prismaAdapter = adapter;
+globalForPrisma.prisma = prisma;

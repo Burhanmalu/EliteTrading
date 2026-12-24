@@ -30,17 +30,20 @@ export async function GET(
   }
 
   const isFinance = canAccessFinance(session);
-  let quotation: any = rawQuotation;
-  if (!isFinance) {
-    const { totalPurchaseCost, totalGrossProfit, overallProfitMargin, ...qRest } = rawQuotation as any;
-    quotation = {
-      ...qRest,
-      components: rawQuotation.components.map((c: any) => {
-        const { purchasePrice, ...cRest } = c;
-        return cRest;
-      }),
-    };
-  }
+  const quotation: Record<string, unknown> = isFinance
+    ? { ...rawQuotation }
+    : (() => {
+        const qCopy: Record<string, unknown> = { ...rawQuotation };
+        delete qCopy.totalPurchaseCost;
+        delete qCopy.totalGrossProfit;
+        delete qCopy.overallProfitMargin;
+        qCopy.components = rawQuotation.components.map((c) => {
+          const cCopy: Record<string, unknown> = { ...c };
+          delete cCopy.purchasePrice;
+          return cCopy;
+        });
+        return qCopy;
+      })();
 
   const revisions = await prisma.quotation.findMany({
     where: { baseQuotationNumber: rawQuotation.baseQuotationNumber },
@@ -280,17 +283,20 @@ export async function PATCH(
       summary: `Updated quotation ${quotation.quotationNumber}`,
     });
 
-    let returnQuotation: any = quotation;
-    if (!canAccessFinance(session)) {
-      const { totalPurchaseCost, totalGrossProfit, overallProfitMargin, ...qRest } = quotation as any;
-      returnQuotation = {
-        ...qRest,
-        components: quotation.components.map((c: any) => {
-          const { purchasePrice, ...cRest } = c;
-          return cRest;
-        }),
-      };
-    }
+    const returnQuotation: Record<string, unknown> = canAccessFinance(session)
+      ? { ...quotation }
+      : (() => {
+          const qCopy: Record<string, unknown> = { ...quotation };
+          delete qCopy.totalPurchaseCost;
+          delete qCopy.totalGrossProfit;
+          delete qCopy.overallProfitMargin;
+          qCopy.components = quotation.components.map((c) => {
+            const cCopy: Record<string, unknown> = { ...c };
+            delete cCopy.purchasePrice;
+            return cCopy;
+          });
+          return qCopy;
+        })();
 
     return NextResponse.json({ quotation: returnQuotation });
   } catch (error) {

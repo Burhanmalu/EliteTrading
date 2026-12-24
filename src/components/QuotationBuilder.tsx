@@ -27,6 +27,10 @@ import {
   formatINR,
   formatNumber,
 } from "@/lib/format";
+
+function nextLocalId(): string {
+  return `comp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
 import {
   DrawingConfig,
   DrawingPanelConfig,
@@ -265,7 +269,7 @@ export function QuotationBuilder({
         productId: (c.productId as string) || null,
         categoryName: String(c.categoryName || ""),
         brandId: (c.brandId as string) || null,
-        brandName: (c.brandName as string) || (c.brand as any)?.name || null,
+        brandName: (c.brandName as string) || (c.brand as { name?: string } | null)?.name || null,
         purchasePrice: Math.max(0, Number(c.purchasePrice) || 0),
         widthMm: Number(c.widthMm) || 1800,
         heightMm: Number(c.heightMm) || 1500,
@@ -636,7 +640,7 @@ export function QuotationBuilder({
             ? patch.linkWidths
             : currentCfg.linkWidths ?? true;
 
-        let newFanHeight =
+        const newFanHeight =
           patch.fanHeight !== undefined ? Math.max(50, patch.fanHeight) : topMm;
         let newGlassHeight =
           patch.glassHeight !== undefined
@@ -791,7 +795,7 @@ export function QuotationBuilder({
       localId:
         replacingIndex !== null && components[replacingIndex]
           ? components[replacingIndex].localId
-          : `comp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          : nextLocalId(),
       code:
         replacingIndex !== null && components[replacingIndex]
           ? components[replacingIndex].code
@@ -803,7 +807,7 @@ export function QuotationBuilder({
           : "GF FRONT ROOM",
       productId: prod.id,
       categoryName: prod.category.name,
-      brandId: (prod as any).brandId || prod.brand?.id || null,
+      brandId: (prod as CatalogueProduct & { brandId?: string }).brandId || prod.brand?.id || null,
       brandName: prod.brand?.name || null,
       purchasePrice:
         replacingIndex !== null && components[replacingIndex]?.purchasePrice
@@ -886,7 +890,7 @@ export function QuotationBuilder({
     const src = components[index];
     const copy: ComponentDraft = {
       ...src,
-      localId: `comp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      localId: nextLocalId(),
       code: `${src.code}-COPY`,
     };
     setComponents((prev) => {
@@ -3148,9 +3152,15 @@ export function QuotationBuilder({
             const nextW = Number(payload.defaultWidthMm) || components[idx].widthMm;
             const nextH = Number(payload.defaultHeightMm) || components[idx].heightMm;
             const nextRate = Number(payload.defaultRatePerSqFt) || components[idx].ratePerSqFt;
+            const nextDrawingType =
+              typeof payload.drawingType === "string" && payload.drawingType
+                ? payload.drawingType
+                : components[idx].drawingType;
             const nextConfig = parseDrawingConfig(
-              payload.defaultPanelsJson,
-              payload.drawingType || components[idx].drawingType,
+              typeof payload.defaultPanelsJson === "string"
+                ? payload.defaultPanelsJson
+                : null,
+              nextDrawingType,
               nextW
             );
             const nextSqFt = calculateSqFt(nextW, nextH);
@@ -3160,9 +3170,15 @@ export function QuotationBuilder({
             const nextTotal = Number((nextUnitPrice * components[idx].quantity).toFixed(2));
 
             updateComponent(idx, {
-              code: payload.code || components[idx].code,
-              name: payload.name || components[idx].name,
-              drawingType: payload.drawingType || components[idx].drawingType,
+              code:
+                typeof payload.code === "string" && payload.code
+                  ? payload.code
+                  : components[idx].code,
+              name:
+                typeof payload.name === "string" && payload.name
+                  ? payload.name
+                  : components[idx].name,
+              drawingType: nextDrawingType,
               drawingConfig: nextConfig,
               widthMm: nextW,
               heightMm: nextH,
@@ -3172,7 +3188,9 @@ export function QuotationBuilder({
               totalValue: nextTotal,
               customImageUrl:
                 payload.designMode === "UPLOAD"
-                  ? payload.cadFileUrl || components[idx].customImageUrl
+                  ? (typeof payload.cadFileUrl === "string" && payload.cadFileUrl
+                      ? payload.cadFileUrl
+                      : components[idx].customImageUrl)
                   : null,
             });
             setEditingDrawingIndex(null);

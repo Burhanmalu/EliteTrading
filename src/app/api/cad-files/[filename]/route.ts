@@ -1,17 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { readFile, stat } from "fs/promises";
+import { readStoredFile } from "@/lib/file-storage";
 import path from "path";
-
-const MIME_MAP: Record<string, string> = {
-  ".svg": "image/svg+xml",
-  ".pdf": "application/pdf",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".dxf": "application/dxf",
-  ".dwg": "application/acad",
-};
 
 export async function GET(
   req: NextRequest,
@@ -27,21 +17,26 @@ export async function GET(
       return NextResponse.json({ error: "Invalid file name" }, { status: 400 });
     }
 
-    const fullPath = path.join(process.cwd(), "storage", "cad-uploads", safeName);
-    await stat(fullPath);
-    const buffer = await readFile(fullPath);
+    const localFallback = path.join(process.cwd(), "storage", "cad-uploads", safeName);
+    const file = await readStoredFile(`cad-uploads/${safeName}`, localFallback);
+    if (!file) {
+      return NextResponse.json({ error: "CAD file not found" }, { status: 404 });
+    }
 
     const ext = path.extname(safeName).toLowerCase();
-    const contentType = MIME_MAP[ext] || "application/octet-stream";
     const download = new URL(req.url).searchParams.get("download") === "1";
 
-    return new NextResponse(new Uint8Array(buffer), {
+    return new NextResponse(new Uint8Array(file.data), {
       status: 200,
       headers: {
-        "Content-Type": contentType,
+        "Content-Type": file.mimeType,
+        "X-Content-Type-Options": "nosniff",
+        ...(ext === ".svg"
+          ? { "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'" }
+          : {}),
         "Content-Disposition": download
-          ? `attachment; filename="${safeName.replace(/^\d+-/, "")}"`
-          : `inline; filename="${safeName.replace(/^\d+-/, "")}"`,
+          ? `attachment; filename="${safeName.replace(/^\d+-[a-f0-9]+-/, "").replace(/^\d+-/, "")}"`
+          : `inline; filename="${safeName.replace(/^\d+-[a-f0-9]+-/, "").replace(/^\d+-/, "")}"`,
         "Cache-Control": "private, max-age=3600",
       },
     });

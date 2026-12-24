@@ -59,9 +59,11 @@ export async function GET(req: NextRequest) {
   const items = isFinance
     ? rawItems
     : rawItems.map((q) => {
-        // Strip confidential finance metrics if not authorized
-        const { totalPurchaseCost, totalGrossProfit, overallProfitMargin, ...rest } = q as any;
-        return rest;
+        const copy: Record<string, unknown> = { ...q };
+        delete copy.totalPurchaseCost;
+        delete copy.totalGrossProfit;
+        delete copy.overallProfitMargin;
+        return copy;
       });
 
   return NextResponse.json({
@@ -278,10 +280,11 @@ export async function POST(req: NextRequest) {
     });
 
     return NextResponse.json({ quotation }, { status: 201 });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
     console.error("Create quotation error:", error);
     return NextResponse.json(
-      { error: "Failed to create quotation", details: error?.message || String(error) },
+      { error: "Failed to create quotation", details: msg },
       { status: 500 }
     );
   }
