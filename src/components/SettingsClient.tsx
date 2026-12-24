@@ -261,7 +261,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
             const d = JSON.parse(text);
             err = d.error || err;
           }
-        } catch {}
+        } catch { }
         alert(err);
       }
     } catch (err) {
@@ -371,11 +371,10 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
-                tab === t.id
-                  ? "bg-[#5D7043] text-white"
-                  : "bg-white border border-[#E2E5DC] text-slate-700 hover:bg-slate-50"
-              }`}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors ${tab === t.id
+                ? "bg-[#5D7043] text-white"
+                : "bg-white border border-[#E2E5DC] text-slate-700 hover:bg-slate-50"
+                }`}
             >
               <Icon className="w-3.5 h-3.5" />
               {t.label}
@@ -393,22 +392,20 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
               <button
                 type="button"
                 onClick={() => setCompanySubTab("ELITE_TRADING")}
-                className={`px-4 py-2 rounded-md text-xs font-bold transition-colors ${
-                  companySubTab === "ELITE_TRADING"
-                    ? "bg-[#5D7043] text-white shadow-sm"
-                    : "text-[#73786D] hover:text-[#252820]"
-                }`}
+                className={`px-4 py-2 rounded-md text-xs font-bold transition-colors ${companySubTab === "ELITE_TRADING"
+                  ? "bg-[#5D7043] text-white shadow-sm"
+                  : "text-[#73786D] hover:text-[#252820]"
+                  }`}
               >
                 EliteTrading
               </button>
               <button
                 type="button"
                 onClick={() => setCompanySubTab("NATIONAL")}
-                className={`px-4 py-2 rounded-md text-xs font-bold transition-colors ${
-                  companySubTab === "NATIONAL"
-                    ? "bg-[#1E3A5F] text-white shadow-sm"
-                    : "text-[#73786D] hover:text-[#252820]"
-                }`}
+                className={`px-4 py-2 rounded-md text-xs font-bold transition-colors ${companySubTab === "NATIONAL"
+                  ? "bg-[#1E3A5F] text-white shadow-sm"
+                  : "text-[#73786D] hover:text-[#252820]"
+                  }`}
               >
                 National
               </button>
@@ -671,7 +668,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                     type="color"
                     value={String(
                       activeCompany.pdfPrimaryColor ||
-                        (companySubTab === "NATIONAL" ? "#1E3A5F" : "#5D7043")
+                      (companySubTab === "NATIONAL" ? "#1E3A5F" : "#5D7043")
                     )}
                     onChange={(e) => setActiveCompanyField("pdfPrimaryColor", e.target.value)}
                     className="w-10 h-9 rounded border border-slate-300 cursor-pointer"
@@ -679,7 +676,7 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                   <input
                     value={String(
                       activeCompany.pdfPrimaryColor ||
-                        (companySubTab === "NATIONAL" ? "#1E3A5F" : "#5D7043")
+                      (companySubTab === "NATIONAL" ? "#1E3A5F" : "#5D7043")
                     )}
                     onChange={(e) => setActiveCompanyField("pdfPrimaryColor", e.target.value)}
                     className="flex-1 px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs"
@@ -1092,11 +1089,10 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                           {imgs.map((img) => (
                             <div
                               key={img.id}
-                              className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10px] border ${
-                                img.isDefault
-                                  ? "bg-amber-50 border-amber-300 text-amber-800 font-semibold"
-                                  : "bg-slate-50 border-[#E2E5DC] text-slate-600"
-                              }`}
+                              className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10px] border ${img.isDefault
+                                ? "bg-amber-50 border-amber-300 text-amber-800 font-semibold"
+                                : "bg-slate-50 border-[#E2E5DC] text-slate-600"
+                                }`}
                             >
                               <button
                                 type="button"
