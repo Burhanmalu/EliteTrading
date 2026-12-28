@@ -2,7 +2,7 @@ import React, { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/require-auth";
-import { canAccessFinance } from "@/lib/auth";
+import { canAccessQuotationProfitability } from "@/lib/auth";
 import { ErpShell } from "@/components/ErpShell";
 import { QuotationBuilder } from "@/components/QuotationBuilder";
 
@@ -21,7 +21,7 @@ export default async function EditQuotationPage({
 
   if (!quotation) notFound();
 
-  const isFinance = canAccessFinance(user);
+  const isFinance = canAccessQuotationProfitability(user);
   const serialized = JSON.parse(JSON.stringify(quotation)) as Record<string, unknown> & {
     components: Array<Record<string, unknown>>;
   };

@@ -2,7 +2,7 @@ import React, { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/require-auth";
-import { canAccessFinance } from "@/lib/auth";
+import { canAccessQuotationProfitability } from "@/lib/auth";
 import { getCompanyProfileByBrand } from "@/lib/company-profiles";
 import { ErpShell } from "@/components/ErpShell";
 import { QuotationViewClient } from "@/components/QuotationViewClient";
@@ -42,7 +42,7 @@ export default async function QuotationDetailPage({
     getCompanyProfileByBrand(quotation.companyBrand),
   ]);
 
-  const isFinance = canAccessFinance(user);
+  const isFinance = canAccessQuotationProfitability(user);
   const sanitizedQuotation = JSON.parse(JSON.stringify(quotation)) as Record<string, unknown> & {
     components: Array<Record<string, unknown>>;
   };

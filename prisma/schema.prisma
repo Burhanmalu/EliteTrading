@@ -23,8 +23,10 @@ model User {
   email        String        @unique
   passwordHash String
   phone        String?
-  isActive     Boolean       @default(true)
-  roleId       String
+  isActive       Boolean       @default(true)
+  deletedAt      DateTime?
+  sessionVersion Int           @default(1)
+  roleId         String
   role         Role          @relation(fields: [roleId], references: [id])
   quotations   Quotation[]   @relation("QuotationCreatedBy")
   activityLogs ActivityLog[]
@@ -248,6 +250,7 @@ model Quotation {
   siteLocation         String
   siteContactPerson    String?
   siteContactNumber    String?
+  referredBy           String?
   validUntil           DateTime?
   referenceNumber      String?
   salesperson          String?
@@ -280,6 +283,7 @@ model Quotation {
   totalGrossProfit     Float                @default(0)
   overallProfitMargin  Float                @default(0)
   snapshotCustomerJson String               @default("{}") // Frozen customer & project snapshot
+  additionalItemsJson  String               @default("[]") // Item-wise pricing & additional items
   termsText            String?
   components           QuotationComponent[]
   quotationDate        DateTime             @default(now())
@@ -313,6 +317,7 @@ model QuotationComponent {
   ratePerSqFt         Float
   unitPrice           Float
   totalValue          Float
+  pricingItemsJson    String    @default("[]") // Product-wise Item-wise Pricing & Additional Charges
   purchasePrice       Float     @default(0)
   isPriceOverridden   Boolean   @default(false)
   overrideReason      String?

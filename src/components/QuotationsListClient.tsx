@@ -83,7 +83,7 @@ interface PopoverState {
   openUpward: boolean;
 }
 
-export function QuotationsListClient() {
+export function QuotationsListClient({ isAdmin = false }: { isAdmin?: boolean }) {
   const router = useRouter();
   const [items, setItems] = useState<QuotationRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -492,9 +492,9 @@ export function QuotationsListClient() {
 
       {/* 2. Search and Filter Toolbar */}
       <div className="bg-white rounded-xl border border-[#E2E5DC] p-3 sm:p-3.5 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-        <div className="flex flex-1 items-center gap-3">
+        <div className="flex flex-1 flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
           {/* Search Input */}
-          <div className="relative flex-1 max-w-md">
+          <div className="relative flex-1 min-w-[200px] sm:max-w-md">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -521,7 +521,7 @@ export function QuotationsListClient() {
           </div>
 
           {/* Status Dropdown */}
-          <div className="w-44 shrink-0">
+          <div className="w-full sm:w-44 shrink-0">
             <select
               value={status}
               onChange={(e) => {
@@ -787,13 +787,15 @@ export function QuotationsListClient() {
                             >
                               <Printer className="w-4 h-4" />
                             </Link>
-                            <button
-                              onClick={() => handleDelete(q)}
-                              className="p-1.5 rounded-md text-[#73786D] hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                              title="Delete"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            {isAdmin && (
+                              <button
+                                onClick={() => handleDelete(q)}
+                                className="p-1.5 rounded-md text-[#73786D] hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                                title="Delete"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -920,13 +922,15 @@ export function QuotationsListClient() {
                         >
                           <FileDown className="w-4 h-4" />
                         </a>
-                        <button
-                          onClick={() => handleDelete(q)}
-                          className="p-1.5 rounded-md border border-[#E2E5DC] text-[#73786D] hover:text-rose-600"
-                          title="Delete"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {isAdmin && (
+                          <button
+                            onClick={() => handleDelete(q)}
+                            className="p-1.5 rounded-md border border-[#E2E5DC] text-[#73786D] hover:text-rose-600"
+                            title="Delete"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>

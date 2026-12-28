@@ -1,6 +1,6 @@
 import React, { Suspense } from "react";
 import { requireSession } from "@/lib/require-auth";
-import { canAccessFinance } from "@/lib/auth";
+import { canAccessQuotationProfitability } from "@/lib/auth";
 import { ErpShell } from "@/components/ErpShell";
 import { QuotationBuilder } from "@/components/QuotationBuilder";
 
@@ -11,7 +11,7 @@ export default async function NewQuotationPage() {
       <Suspense fallback={<div className="p-6 text-[#73786D]">Loading builder...</div>}>
         <QuotationBuilder
           defaultSalesperson={user.name}
-          canFinance={canAccessFinance(user)}
+          canFinance={canAccessQuotationProfitability(user)}
         />
       </Suspense>
     </ErpShell>

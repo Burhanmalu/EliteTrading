@@ -7,6 +7,23 @@ export async function GET() {
   try {
     const session = await getSession();
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (session.roleName !== "ADMIN") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    // Ensure the two required roles (ADMIN and SUPERVISOR) exist
+    await prisma.role.upsert({
+      where: { name: "SUPERVISOR" },
+      update: {
+        description: "Quotation module access (including Purchase Price & Profitability; no Finance or Settings)",
+        permissions: JSON.stringify(["quotations:read", "quotations:write", "quotations:delete"]),
+      },
+      create: {
+        name: "SUPERVISOR",
+        description: "Quotation module access (including Purchase Price & Profitability; no Finance or Settings)",
+        permissions: JSON.stringify(["quotations:read", "quotations:write", "quotations:delete"]),
+      },
+    });
 
     const [companies, categories, brands, masterOptions, terms, roles, users] =
       await Promise.all([
@@ -15,22 +32,25 @@ export async function GET() {
         prisma.brand.findMany({ orderBy: { name: "asc" } }),
         prisma.masterOption.findMany({ orderBy: [{ optionType: "asc" }, { sortOrder: "asc" }] }),
         prisma.quotationTerm.findMany({ orderBy: { sortOrder: "asc" } }),
-        prisma.role.findMany({ orderBy: { name: "asc" } }),
-        session.roleName === "ADMIN"
-          ? prisma.user.findMany({
-              where: { isActive: true },
-              select: {
-                id: true,
-                name: true,
-                email: true,
-                phone: true,
-                isActive: true,
-                roleId: true,
-                role: { select: { name: true } },
-              },
-              orderBy: { createdAt: "asc" },
-            })
-          : Promise.resolve([]),
+        prisma.role.findMany({
+          where: { name: { in: ["ADMIN", "SUPERVISOR"] } },
+          orderBy: { name: "asc" },
+        }),
+        prisma.user.findMany({
+          where: { deletedAt: null },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            isActive: true,
+            roleId: true,
+            createdAt: true,
+            updatedAt: true,
+            role: { select: { name: true } },
+          },
+          orderBy: { createdAt: "asc" },
+        }),
       ]);
 
     return NextResponse.json({

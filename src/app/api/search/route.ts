@@ -15,6 +15,7 @@ export async function GET(req: NextRequest) {
     where: {
       OR: [
         { quotationNumber: { contains: q, mode: "insensitive" } },
+        { customerName: { contains: q, mode: "insensitive" } },
         { customer: { name: { contains: q, mode: "insensitive" } } },
       ],
     },
@@ -24,6 +25,7 @@ export async function GET(req: NextRequest) {
       quotationNumber: true,
       status: true,
       grandTotal: true,
+      customerName: true,
       customer: { select: { name: true } },
     },
     orderBy: { quotationDate: "desc" },

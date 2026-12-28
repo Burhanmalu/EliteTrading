@@ -4,16 +4,10 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Lock, Mail, ArrowRight, ShieldCheck } from "lucide-react";
 
-const DEV_ADMIN_EMAIL =
-  process.env.NODE_ENV !== "production" ? "admin@elitetradingfd.com" : "";
-const DEV_ADMIN_PASS =
-  process.env.NODE_ENV !== "production" ? "Admin@123" : "";
-
-export function LoginForm({ allowQuickLogin = false }: { allowQuickLogin?: boolean }) {
+export function LoginForm() {
   const router = useRouter();
-  const showQuickLogin = allowQuickLogin && process.env.NODE_ENV !== "production";
-  const [email, setEmail] = useState(showQuickLogin ? DEV_ADMIN_EMAIL : "");
-  const [password, setPassword] = useState(showQuickLogin ? DEV_ADMIN_PASS : "");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -115,6 +109,8 @@ export function LoginForm({ allowQuickLogin = false }: { allowQuickLogin?: boole
                 <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="email"
+                  name="email"
+                  autoComplete="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -132,6 +128,8 @@ export function LoginForm({ allowQuickLogin = false }: { allowQuickLogin?: boole
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="password"
+                  name="password"
+                  autoComplete="current-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -150,27 +148,6 @@ export function LoginForm({ allowQuickLogin = false }: { allowQuickLogin?: boole
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
-
-          {showQuickLogin && (
-            <div className="mt-6 pt-5 border-t border-[#E2E5DC]">
-              <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2.5">
-                Quick Login (Development Only)
-              </div>
-              <div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail(DEV_ADMIN_EMAIL);
-                    setPassword(DEV_ADMIN_PASS);
-                  }}
-                  className="w-full px-3 py-2 rounded-lg border border-[#E2E5DC] hover:bg-[#E9EDE3]/50 text-xs font-medium text-[#252820] flex items-center justify-between"
-                >
-                  <span>Administrator (Ali Asger)</span>
-                  <span className="text-[10px] text-[#73786D] font-mono">{DEV_ADMIN_EMAIL}</span>
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>

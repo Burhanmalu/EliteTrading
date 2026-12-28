@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession, hasPermission, logActivity } from "@/lib/auth";
+import { getSession, hasPermission, canAccessQuotationProfitability, logActivity } from "@/lib/auth";
 import { getCompanyProfileByBrand } from "@/lib/company-profiles";
 
 export async function POST(
@@ -49,17 +49,18 @@ export async function POST(
       baseQuotationNumber: newNumber,
       revisionNumber: 1,
       companyBrand: source.companyBrand,
-      customerId: source.customerId,
+      ...(source.customerId ? { customer: { connect: { id: source.customerId } } } : {}),
       customerName: source.customerName,
       customerPhone: source.customerPhone,
       customerEmail: source.customerEmail,
       customerAddress: source.customerAddress,
-      projectId: source.projectId,
-      createdById: creatorId,
+      ...(source.projectId ? { project: { connect: { id: source.projectId } } } : {}),
+      ...(creatorId ? { createdBy: { connect: { id: creatorId } } } : {}),
       siteName: source.siteName,
       siteLocation: source.siteLocation,
       siteContactPerson: source.siteContactPerson,
       siteContactNumber: source.siteContactNumber,
+      referredBy: source.referredBy,
       quotationDate: new Date(),
       referenceNumber: source.referenceNumber,
       salesperson: session.name,
@@ -84,6 +85,7 @@ export async function POST(
       totalGrossProfit: source.totalGrossProfit,
       overallProfitMargin: source.overallProfitMargin,
       snapshotCustomerJson: source.snapshotCustomerJson,
+      additionalItemsJson: source.additionalItemsJson,
       termsText: source.termsText,
       components: {
         create: source.components.map((c) => ({
@@ -91,9 +93,9 @@ export async function POST(
           code: c.code,
           name: c.name,
           location: c.location,
-          productId: c.productId,
+          ...(c.productId ? { product: { connect: { id: c.productId } } } : {}),
           categoryName: c.categoryName,
-          brandId: c.brandId,
+          ...(c.brandId ? { brand: { connect: { id: c.brandId } } } : {}),
           brandName: c.brandName,
           purchasePrice: c.purchasePrice,
           widthMm: c.widthMm,
@@ -103,6 +105,7 @@ export async function POST(
           ratePerSqFt: c.ratePerSqFt,
           unitPrice: c.unitPrice,
           totalValue: c.totalValue,
+          pricingItemsJson: c.pricingItemsJson,
           isPriceOverridden: c.isPriceOverridden,
           overrideReason: c.overrideReason,
           drawingType: c.drawingType,
@@ -140,6 +143,16 @@ export async function POST(
     summary: `Duplicated ${source.quotationNumber} into ${duplicated.quotationNumber}`,
   });
 
-  return NextResponse.json({ quotation: duplicated }, { status: 201 });
+  const returnQuotation: Record<string, unknown> = canAccessQuotationProfitability(session)
+    ? { ...duplicated }
+    : (() => {
+        const qCopy: Record<string, unknown> = { ...duplicated };
+        delete qCopy.totalPurchaseCost;
+        delete qCopy.totalGrossProfit;
+        delete qCopy.overallProfitMargin;
+        return qCopy;
+      })();
+
+  return NextResponse.json({ quotation: returnQuotation }, { status: 201 });
 }
 

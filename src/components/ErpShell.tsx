@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   FileSpreadsheet,
+  IndianRupee,
   Settings,
   Search,
   Bell,
@@ -26,7 +27,8 @@ export interface ShellUser {
 
 const NAV_ITEMS = [
   { href: "/quotations", label: "Quotations", icon: FileSpreadsheet },
-  { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/finance", label: "Finance", icon: IndianRupee, adminOnly: true },
+  { href: "/settings", label: "Settings", icon: Settings, adminOnly: true },
 ];
 
 export function ErpShell({
@@ -48,7 +50,8 @@ export function ErpShell({
       quotationNumber: string;
       status: string;
       grandTotal: number;
-      customer: { name: string };
+      customerName?: string;
+      customer?: { name: string } | null;
     }>;
   } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -85,6 +88,20 @@ export function ErpShell({
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSidebarOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [sidebarOpen]);
+
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
@@ -97,7 +114,7 @@ export function ErpShell({
   };
 
   return (
-    <div className="h-screen w-full flex overflow-hidden bg-[#F6F7F3] text-[#252820] print:h-auto print:overflow-visible">
+    <div className="min-h-[100dvh] h-[100dvh] w-full flex overflow-hidden bg-[#F6F7F3] text-[#252820] print:h-auto print:overflow-visible">
       {/* Mobile Overlay */}
       {sidebarOpen && (
         <div
@@ -139,15 +156,8 @@ export function ErpShell({
 
         <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto">
           {NAV_ITEMS.filter((item) => {
-            if ((item as { financeOnly?: boolean }).financeOnly) {
-              const canFinance =
-                user.roleName === "ADMIN" ||
-                user.roleName === "FINANCE" ||
-                (user.permissions &&
-                  (user.permissions.includes("*") ||
-                    user.permissions.includes("finance:read") ||
-                    user.permissions.includes("finance:manage")));
-              return Boolean(canFinance);
+            if ((item as { adminOnly?: boolean }).adminOnly) {
+              return user.roleName === "ADMIN";
             }
             return true;
           }).map((item) => {
@@ -186,30 +196,32 @@ export function ErpShell({
       </aside>
 
       {/* Main Column - Scrollable Content with Header */}
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto overflow-x-hidden lg:ml-64 print:h-auto print:overflow-visible print:ml-0">
+      <div className="flex-1 flex flex-col min-w-0 h-[100dvh] overflow-y-auto lg:ml-64 print:h-auto print:overflow-visible print:ml-0">
         {/* Top Navbar */}
-        <header className="no-print h-14 shrink-0 bg-white/95 backdrop-blur-xs border-b border-[#E2E5DC] px-4 lg:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
-          <div className="flex items-center gap-2.5 flex-1 max-w-md">
+        <header className="no-print h-14 shrink-0 bg-white/95 backdrop-blur-xs border-b border-[#E2E5DC] px-2.5 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-30">
+          <div className="flex items-center gap-2 flex-1 min-w-0 max-w-md">
             <button
-              className="lg:hidden p-1.5 rounded-lg text-[#252820] hover:bg-[#E9EDE3]/50"
+              type="button"
+              aria-label="Open navigation menu"
+              className="lg:hidden w-10 h-10 shrink-0 flex items-center justify-center rounded-lg text-[#252820] hover:bg-[#E9EDE3]/50"
               onClick={() => setSidebarOpen(true)}
             >
               <Menu className="w-5 h-5" />
             </button>
 
-            <div className="relative flex-1" ref={searchRef}>
+            <div className="relative flex-1 min-w-0" ref={searchRef}>
               <Search className="w-3.5 h-3.5 text-[#73786D] absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onFocus={() => searchResults && setSearchOpen(true)}
-                placeholder="Search quotation # or customer name..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-[#F6F7F3] border border-[#E2E5DC] rounded-lg text-[#252820] placeholder-[#73786D] focus:outline-none focus:bg-white focus:ring-1 focus:ring-[#5D7043] focus:border-[#5D7043] transition"
+                placeholder="Search quote # or customer..."
+                className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-[#F6F7F3] border border-[#E2E5DC] rounded-lg text-[#252820] placeholder-[#73786D] focus:outline-none focus:bg-white focus:ring-1 focus:ring-[#5D7043] focus:border-[#5D7043] transition"
               />
 
               {searchOpen && searchResults && (
-                <div className="absolute left-0 right-0 mt-1.5 bg-white border border-[#E2E5DC] rounded-xl shadow-xl z-50 max-h-96 overflow-y-auto p-2">
+                <div className="fixed sm:absolute left-3 right-3 sm:left-0 sm:right-0 top-14 sm:top-auto sm:mt-1.5 bg-white border border-[#E2E5DC] rounded-xl shadow-xl z-50 max-h-96 overflow-y-auto p-2">
                   {searchResults.quotations.length === 0 ? (
                     <div className="p-4 text-center text-xs text-[#73786D]">
                       No matching quotations found.
@@ -231,7 +243,7 @@ export function ErpShell({
                               {q.quotationNumber}
                             </span>
                             <span className="text-[#73786D] ml-2">
-                              {q.customer.name}
+                              {q.customerName || q.customer?.name || "Direct Customer"}
                             </span>
                           </div>
                           <span className="font-semibold text-[#252820]">
@@ -291,7 +303,7 @@ export function ErpShell({
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">
+        <main className="flex-1 p-2.5 sm:p-4 lg:p-6 max-w-[1600px] w-full mx-auto min-w-0">
           {children}
         </main>
       </div>

@@ -23,6 +23,7 @@ export interface SessionUser {
   email: string;
   roleName: string;
   permissions: string[];
+  sessionVersion?: number;
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -40,6 +41,7 @@ export async function signSessionToken(user: SessionUser): Promise<string> {
     email: user.email,
     roleName: user.roleName,
     permissions: user.permissions,
+    sv: user.sessionVersion ?? 1,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -55,10 +57,11 @@ export async function verifySessionToken(token: string): Promise<SessionUser | n
       id: String(payload.sub),
       name: String(payload.name || ""),
       email: String(payload.email || ""),
-      roleName: String(payload.roleName || "VIEWER"),
+      roleName: String(payload.roleName || "SUPERVISOR"),
       permissions: Array.isArray(payload.permissions)
         ? payload.permissions.map(String)
         : [],
+      sessionVersion: payload.sv !== undefined ? Number(payload.sv) : undefined,
     };
   } catch {
     return null;
@@ -107,6 +110,8 @@ async function fetchVerifiedSessionUser(user: SessionUser): Promise<SessionUser 
           name: true,
           email: true,
           isActive: true,
+          deletedAt: true,
+          sessionVersion: true,
           role: { select: { name: true, permissions: true } },
         },
       });
@@ -119,12 +124,19 @@ async function fetchVerifiedSessionUser(user: SessionUser): Promise<SessionUser 
             name: true,
             email: true,
             isActive: true,
+            deletedAt: true,
+            sessionVersion: true,
             role: { select: { name: true, permissions: true } },
           },
         });
       }
 
-      if (!dbUser || !dbUser.isActive) {
+      if (
+        !dbUser ||
+        !dbUser.isActive ||
+        dbUser.deletedAt !== null ||
+        (user.sessionVersion !== undefined && dbUser.sessionVersion !== user.sessionVersion)
+      ) {
         sessionUserCache.delete(user.id);
         return null;
       }
@@ -142,6 +154,7 @@ async function fetchVerifiedSessionUser(user: SessionUser): Promise<SessionUser 
         email: dbUser.email,
         roleName: dbUser.role?.name || user.roleName,
         permissions,
+        sessionVersion: dbUser.sessionVersion,
       };
 
       sessionUserCache.set(user.id, {
@@ -201,14 +214,32 @@ export async function clearSessionCookie() {
   cookieStore.delete(COOKIE_NAME);
 }
 
+export function isAdmin(user: SessionUser | null): boolean {
+  return user?.roleName === "ADMIN";
+}
+
+export function isSupervisor(user: SessionUser | null): boolean {
+  return user?.roleName === "SUPERVISOR";
+}
+
+const SUPERVISOR_ALLOWED_PERMISSIONS = new Set([
+  "quotations:read",
+  "quotations:write",
+  "quotations:delete",
+]);
+
 export function hasPermission(user: SessionUser | null, perm: string): boolean {
   if (!user) return false;
   if (user.roleName === "ADMIN" || user.permissions.includes("*")) return true;
+  if (user.roleName === "SUPERVISOR") {
+    return SUPERVISOR_ALLOWED_PERMISSIONS.has(perm);
+  }
   return user.permissions.includes(perm);
 }
 
 export function canAccessFinance(user: SessionUser | null): boolean {
   if (!user) return false;
+  if (user.roleName === "SUPERVISOR") return false;
   if (
     user.roleName === "ADMIN" ||
     user.roleName === "FINANCE" ||
@@ -219,6 +250,42 @@ export function canAccessFinance(user: SessionUser | null): boolean {
     return true;
   }
   return false;
+}
+
+export function canAccessQuotationProfitability(user: SessionUser | null): boolean {
+  if (!user) return false;
+  return user.roleName === "ADMIN" || user.roleName === "SUPERVISOR" || canAccessFinance(user);
+}
+
+export type AuthCheckResult =
+  | { session: SessionUser; errorResponse: null }
+  | { session: null; errorResponse: Response };
+
+export async function requireAuth(): Promise<AuthCheckResult> {
+  const session = await getSession();
+  if (!session) {
+    return {
+      session: null,
+      errorResponse: Response.json({ error: "Unauthorized" }, { status: 401 }),
+    };
+  }
+  return { session, errorResponse: null };
+}
+
+export async function requireRole(allowedRoles: string[]): Promise<AuthCheckResult> {
+  const auth = await requireAuth();
+  if (auth.errorResponse) return auth;
+  if (!allowedRoles.includes(auth.session.roleName)) {
+    return {
+      session: null,
+      errorResponse: Response.json({ error: "Forbidden" }, { status: 403 }),
+    };
+  }
+  return { session: auth.session, errorResponse: null };
+}
+
+export async function requireAdmin(): Promise<AuthCheckResult> {
+  return requireRole(["ADMIN"]);
 }
 
 export async function logActivity(params: {

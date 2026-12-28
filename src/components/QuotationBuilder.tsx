@@ -18,6 +18,8 @@ import {
   Building2,
   DollarSign,
   TrendingUp,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import {
   calculateSqFt,
@@ -50,6 +52,13 @@ import {
 } from "@/lib/drawing-types";
 import { QuotationCadViewer } from "./QuotationCadViewer";
 import { DrawingEditorModal } from "./DrawingEditorModal";
+import { QuotationAdditionalItemsSection } from "./QuotationAdditionalItemsSection";
+import {
+  SelectedAdditionalItem,
+  normalizeAdditionalItems,
+  parseAdditionalItemsJson,
+  sumAdditionalItemsTotal,
+} from "@/lib/quotation-additional-items";
 import {
   ProductCatalogueModal,
   CatalogueCategory,
@@ -93,6 +102,7 @@ export interface ComponentDraft {
   ratePerSqFt: number;
   unitPrice: number;
   totalValue: number;
+  pricingItems: SelectedAdditionalItem[];
   isPriceOverridden: boolean;
   overrideReason?: string;
   drawingType: string;
@@ -167,6 +177,11 @@ export function QuotationBuilder({
       ((initialQuotation?.customer as Record<string, unknown>)?.billingAddress as string) ||
       ""
   );
+  const [referredBy, setReferredBy] = useState<string>(
+    (initialQuotation?.referredBy as string) || ""
+  );
+  const [referredByOptions, setReferredByOptions] = useState<string[]>([]);
+  const [referredByOpen, setReferredByOpen] = useState<boolean>(false);
   const [siteContactPerson, setSiteContactPerson] = useState<string>(
     (initialQuotation?.siteContactPerson as string) || ""
   );
@@ -216,6 +231,8 @@ export function QuotationBuilder({
   const [customProfileColour, setCustomProfileColour] = useState<string>(
     isInitialCustom ? initialColour : ""
   );
+  const [collapsedCards, setCollapsedCards] = useState<Record<string, boolean>>({});
+  const [additionalItems] = useState<SelectedAdditionalItem[]>([]);
   const effectiveProfileColour =
     profileColour === "Custom Colour" ? customProfileColour.trim() : profileColour;
 
@@ -276,10 +293,24 @@ export function QuotationBuilder({
         heightMm: Number(c.heightMm) || 1500,
         quantity: Number(c.quantity) || 1,
         sqFtPerUnit: Number(c.sqFtPerUnit) || 0,
-        ratePerSqFt: Number(c.ratePerSqFt) || 550,
-        unitPrice: Number(c.unitPrice) || 0,
-        totalValue: Number(c.totalValue) || 0,
-        isPriceOverridden: Boolean(c.isPriceOverridden),
+        ratePerSqFt: 0,
+        pricingItems: (() => {
+          const sq = Number(c.sqFtPerUnit) || 0;
+          return parseAdditionalItemsJson(String(c.pricingItemsJson || "[]"), sq);
+        })(),
+        unitPrice: (() => {
+          const sq = Number(c.sqFtPerUnit) || 0;
+          const items = parseAdditionalItemsJson(String(c.pricingItemsJson || "[]"), sq);
+          const tot = sumAdditionalItemsTotal(items);
+          const qty = Number(c.quantity) || 1;
+          return qty > 0 ? Number((tot / qty).toFixed(2)) : 0;
+        })(),
+        totalValue: (() => {
+          const sq = Number(c.sqFtPerUnit) || 0;
+          const items = parseAdditionalItemsJson(String(c.pricingItemsJson || "[]"), sq);
+          return sumAdditionalItemsTotal(items);
+        })(),
+        isPriceOverridden: false,
         overrideReason: String(c.overrideReason || ""),
         drawingType: String(c.drawingType || "SLIDING_3_TRACK_WINDOW"),
         drawingConfig: parseDrawingConfig(
@@ -331,8 +362,7 @@ export function QuotationBuilder({
     Promise.all([
       fetch("/api/catalogue").then((r) => r.json()),
       fetch("/api/brands").then((r) => r.json()).catch(() => []),
-      fetch("/api/settings").then((r) => r.json()).catch(() => ({})),
-    ]).then(([catData, brandData, setData]) => {
+    ]).then(([catData, brandData]) => {
       setCategories(catData.categories || []);
       const mergedBrands = Array.isArray(brandData) && brandData.length > 0
         ? brandData
@@ -340,10 +370,11 @@ export function QuotationBuilder({
       setBrands(mergedBrands);
       setProducts(catData.products || []);
       setMasterOptions(catData.masterOptions || []);
-      if (setData?.companies) {
-        setCompanyProfiles(setData.companies);
+      setReferredByOptions(Array.isArray(catData.referredByOptions) ? catData.referredByOptions : []);
+      if (catData?.companies) {
+        setCompanyProfiles(catData.companies);
         if (!quotationId && !initialQuotation) {
-          const active = setData.companies[companyBrand];
+          const active = catData.companies[companyBrand];
           if (active?.defaultGstPercent !== undefined) {
             setGstPercent(Number(active.defaultGstPercent));
           }
@@ -406,13 +437,16 @@ export function QuotationBuilder({
 
   const recalcComponent = (comp: ComponentDraft): ComponentDraft => {
     const sqFtPerUnit = calculateSqFt(comp.widthMm, comp.heightMm);
-    const unitPrice = comp.isPriceOverridden
-      ? Number(comp.unitPrice || 0)
-      : Number((sqFtPerUnit * (comp.ratePerSqFt || 0)).toFixed(2));
-    const totalValue = Number((unitPrice * Math.max(1, comp.quantity || 1)).toFixed(2));
+    const pricingItems = normalizeAdditionalItems(comp.pricingItems || [], sqFtPerUnit);
+    const totalValue = sumAdditionalItemsTotal(pricingItems);
+    const qty = Math.max(1, comp.quantity || 1);
+    const unitPrice = Number((totalValue / qty).toFixed(2));
     return {
       ...comp,
       sqFtPerUnit,
+      ratePerSqFt: 0,
+      isPriceOverridden: false,
+      pricingItems,
       unitPrice,
       totalValue,
     };
@@ -821,13 +855,21 @@ export function QuotationBuilder({
           ? components[replacingIndex].quantity
           : 1,
       sqFtPerUnit: sqFt,
-      ratePerSqFt: rate,
-      unitPrice,
+      ratePerSqFt: 0,
+      pricingItems:
+        replacingIndex !== null && components[replacingIndex]
+          ? normalizeAdditionalItems(components[replacingIndex].pricingItems || [], sqFt)
+          : [],
+      unitPrice:
+        replacingIndex !== null && components[replacingIndex]
+          ? components[replacingIndex].unitPrice
+          : 0,
       totalValue:
-        unitPrice *
-        (replacingIndex !== null && components[replacingIndex]
-          ? components[replacingIndex].quantity
-          : 1),
+        replacingIndex !== null && components[replacingIndex]
+          ? sumAdditionalItemsTotal(
+              normalizeAdditionalItems(components[replacingIndex].pricingItems || [], sqFt)
+            )
+          : 0,
       isPriceOverridden: false,
       drawingType: prod.drawingType,
       drawingConfig: (() => {
@@ -893,6 +935,10 @@ export function QuotationBuilder({
       ...src,
       localId: nextLocalId(),
       code: `${src.code}-COPY`,
+      pricingItems: (src.pricingItems || []).map((it) => ({
+        ...it,
+        id: `${it.id}-copy-${Date.now().toString(36)}`,
+      })),
     };
     setComponents((prev) => {
       const next = [...prev];
@@ -959,6 +1005,7 @@ export function QuotationBuilder({
     transportCharges,
     installationCharges,
     otherCharges,
+    additionalItemsTotal: 0,
     gstPercent,
     taxTreatment,
   });
@@ -986,6 +1033,7 @@ export function QuotationBuilder({
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim() || null,
       customerAddress: customerAddress.trim() || null,
+      referredBy: referredBy.trim() || null,
       siteContactPerson: siteContactPerson.trim() || null,
       siteContactNumber: siteContactNumber.trim() || null,
       quotationDate,
@@ -1002,6 +1050,7 @@ export function QuotationBuilder({
       transportCharges,
       installationCharges,
       otherCharges,
+      additionalItems,
       termsText,
       components: components.map((c) => {
         const {
@@ -1064,7 +1113,7 @@ export function QuotationBuilder({
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -1178,6 +1227,49 @@ export function QuotationBuilder({
               placeholder="Enter customer billing / correspondence address"
               className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#5D7043]/18 focus:border-[#5D7043]"
             />
+          </div>
+
+          <div className="md:col-span-4 relative">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Referred By
+            </label>
+            <input
+              value={referredBy}
+              onFocus={() => setReferredByOpen(true)}
+              onBlur={() => setTimeout(() => setReferredByOpen(false), 150)}
+              onChange={(e) => {
+                setReferredBy(e.target.value);
+                setReferredByOpen(true);
+              }}
+              placeholder="Enter architect, contractor, or referrer name (optional)"
+              autoComplete="off"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#5D7043]/18 focus:border-[#5D7043]"
+            />
+            {referredByOpen && (() => {
+              const query = referredBy.trim().toLowerCase();
+              const filtered = referredByOptions.filter((opt) =>
+                !query ? true : opt.toLowerCase().includes(query)
+              );
+              if (filtered.length === 0) return null;
+              return (
+                <div className="absolute z-30 left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-white border border-[#E2E5DC] rounded-lg shadow-lg divide-y divide-slate-100">
+                  {filtered.map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setReferredBy(opt);
+                        setReferredByOpen(false);
+                      }}
+                      className="w-full text-left px-3 py-2 text-xs font-medium text-[#252820] hover:bg-[#E9EDE3]/60 transition cursor-pointer"
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
 
           <div>
@@ -1324,6 +1416,7 @@ export function QuotationBuilder({
         ) : (
           components.map((comp, idx) => {
             const panelOpen = Boolean(expandedPanelEditor[comp.localId]);
+            const isCollapsed = Boolean(collapsedCards[comp.localId]);
             return (
               <div
                 key={comp.localId}
@@ -1332,6 +1425,23 @@ export function QuotationBuilder({
                 {/* Component Header Bar */}
                 <div className="bg-slate-100 border-b border-[#E2E5DC] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCollapsedCards((prev) => ({
+                          ...prev,
+                          [comp.localId]: !prev[comp.localId],
+                        }))
+                      }
+                      className="p-1 rounded border border-[#E2E5DC] bg-white text-slate-600 hover:text-[#252820]"
+                      title={isCollapsed ? "Expand Product" : "Collapse Product"}
+                    >
+                      {isCollapsed ? (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      )}
+                    </button>
                     <span className="px-2 py-0.5 rounded bg-[#5D7043] text-white font-mono text-xs font-bold">
                       #{idx + 1} • {comp.code}
                     </span>
@@ -1341,6 +1451,9 @@ export function QuotationBuilder({
                     <span className="text-xs text-[#73786D] hidden sm:inline">
                       ({comp.categoryName}
                       {comp.brandName ? ` • ${comp.brandName}` : ""})
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-[#E9EDE3] text-[#5D7043] font-mono text-xs font-bold">
+                      {formatINR(comp.totalValue)}
                     </span>
                   </div>
 
@@ -1393,6 +1506,8 @@ export function QuotationBuilder({
                 </div>
 
                 {/* Technical Card Body: Left Drawing + Right Spec Table */}
+                {!isCollapsed && (
+                  <>
                 <div className="grid grid-cols-1 lg:grid-cols-12">
                   {/* LEFT SECTION: PRODUCT DRAWING & DIMENSIONS */}
                   <div className="lg:col-span-5 p-4 border-b lg:border-b-0 lg:border-r border-[#E2E5DC] bg-slate-50/50 flex flex-col justify-between gap-4">
@@ -2505,84 +2620,6 @@ export function QuotationBuilder({
                       </div>
                     </div>
 
-                    {/* Computed Values */}
-                    <div className="bg-blue-50/60 border border-blue-100 rounded-lg p-3">
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-[11px] font-bold text-[#5D7043] uppercase tracking-wider">
-                          Computed Values &amp; Pricing
-                        </span>
-                        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={comp.isPriceOverridden}
-                            onChange={(e) =>
-                              updateComponent(idx, {
-                                isPriceOverridden: e.target.checked,
-                              })
-                            }
-                          />
-                          Manual Unit Price Override
-                        </label>
-                      </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
-                        <div>
-                          <div className="text-[11px] text-[#73786D]">Sq.Ft. / Unit</div>
-                          <div className="font-mono font-bold text-[#252820] mt-1">
-                            {formatNumber(comp.sqFtPerUnit)}
-                          </div>
-                        </div>
-                        <div>
-                          <label className="block text-[11px] text-[#73786D] mb-0.5">
-                            Rate / Sq.Ft. (₹)
-                          </label>
-                          <input
-                            type="number"
-                            min={0}
-                            step="0.01"
-                            value={comp.ratePerSqFt}
-                            onChange={(e) =>
-                              updateComponent(idx, {
-                                ratePerSqFt: Math.max(0, Number(e.target.value) || 0),
-                              })
-                            }
-                            className="w-full px-2 py-1 rounded border border-slate-300 bg-white font-mono font-semibold"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] text-[#73786D] mb-0.5">
-                            Unit Price (₹)
-                          </label>
-                          <input
-                            type="number"
-                            readOnly={!comp.isPriceOverridden}
-                            value={comp.unitPrice}
-                            onChange={(e) =>
-                              updateComponent(idx, {
-                                unitPrice: Math.max(0, Number(e.target.value) || 0),
-                              })
-                            }
-                            className={`w-full px-2 py-1 rounded border font-mono font-semibold ${
-                              comp.isPriceOverridden
-                                ? "border-amber-400 bg-white"
-                                : "border-transparent bg-transparent text-[#252820]"
-                            }`}
-                          />
-                        </div>
-                        <div>
-                          <div className="text-[11px] text-[#73786D]">Total Sq.Ft.</div>
-                          <div className="font-mono font-bold text-slate-700 mt-1">
-                            {formatNumber(comp.sqFtPerUnit * comp.quantity)}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[11px] text-[#73786D]">Total Value</div>
-                          <div className="font-bold text-[#5D7043] text-sm mt-0.5">
-                            {formatINR(comp.totalValue)}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
                     {/* Section: Internal Purchase Price & Profitability (Confidential) */}
                     {canFinance && (
                       <div className="bg-[#F6F7F3] border border-[#5D7043]/30 rounded-lg p-3">
@@ -2886,6 +2923,19 @@ export function QuotationBuilder({
                     </div>
                   </div>
                 </div>
+
+                {/* Product-Wise Item Pricing & Additional Charges */}
+                <QuotationAdditionalItemsSection
+                  items={comp.pricingItems || []}
+                  actualAreaSqFt={comp.sqFtPerUnit}
+                  productName={comp.name}
+                  companyBrand={companyBrand}
+                  onChange={(nextItems) =>
+                    updateComponent(idx, { pricingItems: nextItems })
+                  }
+                />
+                  </>
+                )}
               </div>
             );
           })
@@ -3016,16 +3066,16 @@ export function QuotationBuilder({
                 <span className="text-slate-600">No. of Components</span>
                 <span className="font-bold">{totals.totalComponents} Pcs</span>
               </div>
-              <div className="px-5 py-2.5 flex justify-between">
-                <span className="text-slate-600">Total Sq.Ft.</span>
-                <span className="font-mono font-bold">
-                  {formatNumber(totals.totalSqFt)} Sq.Ft.
-                </span>
-              </div>
-              <div className="px-5 py-2.5 flex justify-between">
-                <span className="text-slate-600">Average Value per Sq.Ft.</span>
-                <span className="font-semibold">{formatINR(totals.avgRatePerSqFt)}</span>
-              </div>
+              {components.map((c, cIdx) => (
+                <div key={c.localId} className="px-5 py-2 flex justify-between text-xs bg-slate-50/50">
+                  <span className="text-slate-600 truncate pr-3">
+                    #{cIdx + 1} {c.name}
+                  </span>
+                  <span className="font-mono font-semibold text-[#252820] shrink-0">
+                    {formatINR(c.totalValue)}
+                  </span>
+                </div>
+              ))}
               <div className="px-5 py-2.5 flex justify-between">
                 <span className="text-slate-600">Total Project Cost</span>
                 <span className="font-bold">{formatINR(totals.subtotal)}</span>
@@ -3174,10 +3224,6 @@ export function QuotationBuilder({
               nextW
             );
             const nextSqFt = calculateSqFt(nextW, nextH);
-            const nextUnitPrice = components[idx].isPriceOverridden
-              ? components[idx].unitPrice
-              : Number((nextSqFt * nextRate).toFixed(2));
-            const nextTotal = Number((nextUnitPrice * components[idx].quantity).toFixed(2));
 
             updateComponent(idx, {
               code:
@@ -3192,10 +3238,8 @@ export function QuotationBuilder({
               drawingConfig: nextConfig,
               widthMm: nextW,
               heightMm: nextH,
-              ratePerSqFt: nextRate,
+              ratePerSqFt: 0,
               sqFtPerUnit: nextSqFt,
-              unitPrice: nextUnitPrice,
-              totalValue: nextTotal,
               customImageUrl:
                 payload.designMode === "UPLOAD"
                   ? (typeof payload.cadFileUrl === "string" && payload.cadFileUrl

@@ -31,11 +31,7 @@ export async function POST(req: NextRequest) {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (
-    session.roleName !== "ADMIN" &&
-    !hasPermission(session, "settings:write") &&
-    !hasPermission(session, "quotations:write")
-  ) {
+  if (session.roleName !== "ADMIN") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

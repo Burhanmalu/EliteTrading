@@ -1,8 +1,9 @@
 // Individual Quotation API Route - Updated with Brand & Profit Tracking
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession, hasPermission, canAccessFinance, logActivity } from "@/lib/auth";
+import { getSession, hasPermission, canAccessQuotationProfitability, logActivity } from "@/lib/auth";
 import { calculateSqFt, calculateQuotationTotals, calculateQuotationProfitability } from "@/lib/format";
+import { normalizeAdditionalItems, parseAdditionalItemsJson, sumAdditionalItemsTotal } from "@/lib/quotation-additional-items";
 import { normalizeCompanyBrand } from "@/lib/company-profiles";
 
 export async function GET(
@@ -29,7 +30,7 @@ export async function GET(
     return NextResponse.json({ error: "Quotation not found" }, { status: 404 });
   }
 
-  const isFinance = canAccessFinance(session);
+  const isFinance = canAccessQuotationProfitability(session);
   const quotation: Record<string, unknown> = isFinance
     ? { ...rawQuotation }
     : (() => {
@@ -109,29 +110,64 @@ export async function PATCH(
     }
 
     const rawComponents = Array.isArray(body.components) ? body.components : [];
+    const candidateProductIds = Array.from(
+      new Set<string>(
+        rawComponents
+          .map((c: Record<string, unknown>) => (c.productId ? String(c.productId) : ""))
+          .filter(Boolean)
+      )
+    );
+    const candidateBrandIds = Array.from(
+      new Set<string>(
+        rawComponents
+          .map((c: Record<string, unknown>) => (c.brandId ? String(c.brandId) : ""))
+          .filter(Boolean)
+      )
+    );
+    const [existingProducts, existingBrands] = await Promise.all([
+      candidateProductIds.length > 0
+        ? prisma.product.findMany({ where: { id: { in: candidateProductIds } }, select: { id: true } })
+        : Promise.resolve([]),
+      candidateBrandIds.length > 0
+        ? prisma.brand.findMany({ where: { id: { in: candidateBrandIds } }, select: { id: true } })
+        : Promise.resolve([]),
+    ]);
+    const validProductSet = new Set(existingProducts.map((p) => p.id));
+    const validBrandSet = new Set(existingBrands.map((b) => b.id));
+
     const compData = rawComponents.map((c: Record<string, unknown>, idx: number) => {
       const widthMm = Math.max(100, Number(c.widthMm) || 1800);
       const heightMm = Math.max(100, Number(c.heightMm) || 1500);
       const quantity = Math.max(1, Number(c.quantity) || 1);
       const sqFtPerUnit = calculateSqFt(widthMm, heightMm);
-      const ratePerSqFt = Math.max(0, Number(c.ratePerSqFt) || 0);
-      const isPriceOverridden = Boolean(c.isPriceOverridden);
-      const unitPrice =
-        isPriceOverridden && Number(c.unitPrice) > 0
-          ? Number(Number(c.unitPrice).toFixed(2))
-          : Number((sqFtPerUnit * ratePerSqFt).toFixed(2));
-      const totalValue = Number((unitPrice * quantity).toFixed(2));
+      const rawPricingItems = Array.isArray(c.pricingItems)
+        ? c.pricingItems
+        : typeof c.pricingItemsJson === "string"
+        ? parseAdditionalItemsJson(c.pricingItemsJson, sqFtPerUnit)
+        : [];
+      const pricingItems = normalizeAdditionalItems(rawPricingItems, sqFtPerUnit);
+      const totalValue = sumAdditionalItemsTotal(pricingItems);
+      const unitPrice = quantity > 0 ? Number((totalValue / quantity).toFixed(2)) : 0;
+      const ratePerSqFt = 0;
+      const isPriceOverridden = false;
 
-      const purchasePrice = Math.max(0, Number(c.purchasePrice) || 0);
+      const isFinance = canAccessQuotationProfitability(session);
+      const existingComp = existing.components[idx];
+      const purchasePrice = isFinance
+        ? Math.max(0, Number(c.purchasePrice) || 0)
+        : Number(existingComp?.purchasePrice || 0);
+
+      const validProductId = c.productId && validProductSet.has(String(c.productId)) ? String(c.productId) : null;
+      const validBrandId = c.brandId && validBrandSet.has(String(c.brandId)) ? String(c.brandId) : null;
 
       return {
         sortOrder: idx,
         code: String(c.code || `W${idx + 1}`),
         name: String(c.name || "Window / Door"),
         location: String(c.location || ""),
-        productId: c.productId ? String(c.productId) : null,
+        ...(validProductId ? { product: { connect: { id: validProductId } } } : {}),
         categoryName: String(c.categoryName || ""),
-        brandId: c.brandId ? String(c.brandId) : null,
+        ...(validBrandId ? { brand: { connect: { id: validBrandId } } } : {}),
         brandName: c.brandName ? String(c.brandName) : null,
         purchasePrice,
         widthMm,
@@ -141,6 +177,7 @@ export async function PATCH(
         ratePerSqFt,
         unitPrice,
         totalValue,
+        pricingItemsJson: JSON.stringify(pricingItems),
         isPriceOverridden,
         overrideReason: c.overrideReason ? String(c.overrideReason) : null,
         drawingType: String(c.drawingType || "SLIDING_3_TRACK_WINDOW"),
@@ -176,6 +213,11 @@ export async function PATCH(
       };
     });
 
+    const additionalItems =
+      body.additionalItems !== undefined
+        ? normalizeAdditionalItems(body.additionalItems)
+        : parseAdditionalItemsJson(existing.additionalItemsJson);
+
     const totals = calculateQuotationTotals({
       components: compData,
       discountType: body.discountType || existing.discountType,
@@ -195,6 +237,7 @@ export async function PATCH(
         body.otherCharges !== undefined
           ? Number(body.otherCharges)
           : existing.otherCharges,
+      additionalItemsTotal: 0,
       gstPercent:
         body.gstPercent !== undefined ? Number(body.gstPercent) : existing.gstPercent,
       taxTreatment: body.taxTreatment || existing.taxTreatment,
@@ -217,6 +260,12 @@ export async function PATCH(
           siteLocation: body.siteLocation ?? existing.siteLocation,
           siteContactPerson: body.siteContactPerson ?? existing.siteContactPerson,
           siteContactNumber: body.siteContactNumber ?? existing.siteContactNumber,
+          referredBy:
+            body.referredBy !== undefined
+              ? body.referredBy
+                ? String(body.referredBy).trim()
+                : null
+              : existing.referredBy,
           quotationDate: body.quotationDate
             ? new Date(body.quotationDate)
             : existing.quotationDate,
@@ -262,6 +311,7 @@ export async function PATCH(
           totalPurchaseCost: profitSummary.totalPurchaseCost,
           totalGrossProfit: profitSummary.totalGrossProfit,
           overallProfitMargin: profitSummary.overallProfitMargin,
+          additionalItemsJson: JSON.stringify(additionalItems),
           termsText: body.termsText ?? existing.termsText,
           components: {
             create: compData,
@@ -283,7 +333,7 @@ export async function PATCH(
       summary: `Updated quotation ${quotation.quotationNumber}`,
     });
 
-    const returnQuotation: Record<string, unknown> = canAccessFinance(session)
+    const returnQuotation: Record<string, unknown> = canAccessQuotationProfitability(session)
       ? { ...quotation }
       : (() => {
           const qCopy: Record<string, unknown> = { ...quotation };
@@ -314,7 +364,7 @@ export async function DELETE(
 ) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!hasPermission(session, "quotations:write")) {
+  if (!hasPermission(session, "quotations:delete")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

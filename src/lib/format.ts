@@ -47,6 +47,7 @@ export interface QuotationTotalsInput {
   transportCharges: number;
   installationCharges: number;
   otherCharges: number;
+  additionalItemsTotal?: number;
   gstPercent: number;
   taxTreatment: string; // EXCLUSIVE | INCLUSIVE | NO_GST
 }
@@ -94,7 +95,8 @@ export function calculateQuotationTotals(input: QuotationTotalsInput): Quotation
     (
       Math.max(0, Number(input.transportCharges) || 0) +
       Math.max(0, Number(input.installationCharges) || 0) +
-      Math.max(0, Number(input.otherCharges) || 0)
+      Math.max(0, Number(input.otherCharges) || 0) +
+      Math.max(0, Number(input.additionalItemsTotal) || 0)
     ).toFixed(2)
   );
 

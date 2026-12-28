@@ -16,6 +16,11 @@ import {
 } from "./drawing-types";
 import { formatDate, formatNumber } from "./format";
 import { resolveQuotationTheme } from "./quotation-theme";
+import {
+  ADDITIONAL_ITEM_CATEGORIES,
+  parseAdditionalItemsJson,
+  sumAdditionalItemsTotal,
+} from "./quotation-additional-items";
 
 function pdfMoney(val: number | string | null | undefined): string {
   const num = Number(val ?? 0);
@@ -41,6 +46,7 @@ export interface PdfQuotationData {
   siteLocation: string;
   siteContactPerson?: string | null;
   siteContactNumber?: string | null;
+  referredBy?: string | null;
   remarks?: string | null;
   status: string;
   gstPercent: number;
@@ -58,6 +64,7 @@ export interface PdfQuotationData {
   taxableAmount: number;
   gstAmount: number;
   grandTotal: number;
+  additionalItemsJson?: string | null;
   termsText?: string | null;
   customer?: {
     name: string;
@@ -87,6 +94,7 @@ export interface PdfQuotationData {
     ratePerSqFt: number;
     unitPrice: number;
     totalValue: number;
+    pricingItemsJson?: string | null;
     drawingType: string;
     drawingConfigJson: string;
     customImageUrl?: string | null;
@@ -1561,6 +1569,7 @@ export async function generateQuotationPdfBuffer(
         ["Profile System", comp.profileSystem || "-"],
         ["Location", comp.location || "-"],
         ["Glass", comp.glassType || "-"],
+        ["Quantity", `${comp.quantity} Pcs`],
       ];
 
       if (
@@ -1575,15 +1584,6 @@ export async function generateQuotationPdfBuffer(
           `Fan: ${vMetrics.fanMm}W × ${vMetrics.topMm}H | Glass: ${vMetrics.rightTopMm}W × ${vMetrics.bottomMm}H mm`,
         ]);
       }
-
-      // Part 1B: Computed Values (3 columns: Field | Value | Unit)
-      const computedRows: Array<{ label: string; value: string; unit: string; highlight?: boolean }> = [
-        { label: "Sq.Ft. per window", value: formatNumber(comp.sqFtPerUnit), unit: "Sq.Ft." },
-        { label: "Value per Sq.Ft.", value: formatNumber(comp.ratePerSqFt), unit: "Rs." },
-        { label: "Unit Price", value: formatNumber(comp.unitPrice), unit: "Rs.", highlight: true },
-        { label: "Quantity", value: `${comp.quantity}`, unit: "Pcs" },
-        { label: "Value", value: formatNumber(comp.totalValue), unit: "Rs.", highlight: true },
-      ];
 
       // Part 2: Profile
       const profileRows: Array<[string, string]> = [];
@@ -1626,12 +1626,7 @@ export async function generateQuotationPdfBuffer(
       const measuredProfile = measure2Col(profileRows);
       const measuredAccessories = measure2Col(accessoryRows);
 
-      const compHeaderRowH = 14;
-      const compRowH = 14;
-      const computedTableH = compHeaderRowH + computedRows.length * compRowH;
-
       const detailsH = sectionBarH + measuredDetails.reduce((s, r) => s + r.rowH, 0);
-      const computedH = sectionBarH + computedTableH;
       const profileH =
         measuredProfile.length > 0
           ? 5 + sectionBarH + measuredProfile.reduce((s, r) => s + r.rowH, 0)
@@ -1641,7 +1636,7 @@ export async function generateQuotationPdfBuffer(
           ? 5 + sectionBarH + measuredAccessories.reduce((s, r) => s + r.rowH, 0)
           : 0;
 
-      const totalRightH = detailsH + 4 + computedH + profileH + accessoriesH;
+      const totalRightH = detailsH + profileH + accessoriesH;
       const cardH = Math.max(260, headerH + totalRightH + 12);
 
       // Page break check — never split drawing from spec tables across pages
@@ -1766,84 +1761,6 @@ export async function generateQuotationPdfBuffer(
       ry += sectionBarH;
       ry = draw2ColTable(measuredDetails, ry);
 
-      // PART 1B: COMPUTED VALUES (3-column table)
-      ry += 4;
-      drawSectionBar("COMPUTED VALUES", ry);
-      ry += sectionBarH;
-
-      const compTableStartY = ry;
-      const unitColW = 44;
-      const valNumColW = 78;
-      const fieldColW = rightW - unitColW - valNumColW;
-
-      // Sub-header row
-      doc.rect(rightX, ry, rightW, compHeaderRowH).fill(SLATE_LIGHT);
-      doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(7.2);
-      doc.text("Field", rightX + 5, ry + 3.5, { width: fieldColW - 8 });
-      doc.text("Value", rightX + fieldColW, ry + 3.5, { width: valNumColW - 6, align: "right" });
-      doc.text("Unit", rightX + fieldColW + valNumColW + 4, ry + 3.5, { width: unitColW - 8 });
-      doc
-        .moveTo(rightX, ry + compHeaderRowH)
-        .lineTo(rightX + rightW, ry + compHeaderRowH)
-        .strokeColor(BORDER)
-        .lineWidth(0.5)
-        .stroke();
-      ry += compHeaderRowH;
-
-      computedRows.forEach(({ label, value, unit, highlight }, rIdx) => {
-        const bg = highlight ? "#eaf1ec" : rIdx % 2 === 1 ? "#f7f9f6" : "#ffffff";
-        doc.rect(rightX, ry, rightW, compRowH).fill(bg);
-
-        doc
-          .fillColor(highlight ? NAVY : SLATE_MID)
-          .font(highlight ? "Helvetica-Bold" : "Helvetica-Bold")
-          .fontSize(7.3)
-          .text(label, rightX + 5, ry + 3.5, { width: fieldColW - 8 });
-
-        doc
-          .fillColor(highlight ? NAVY : SLATE_DARK)
-          .font(highlight ? "Helvetica-Bold" : "Helvetica")
-          .fontSize(7.6)
-          .text(value, rightX + fieldColW, ry + 3.5, {
-            width: valNumColW - 6,
-            align: "right",
-          });
-
-        doc
-          .fillColor(highlight ? NAVY : SLATE_MID)
-          .font(highlight ? "Helvetica-Bold" : "Helvetica")
-          .fontSize(7.2)
-          .text(unit, rightX + fieldColW + valNumColW + 4, ry + 3.5, {
-            width: unitColW - 8,
-          });
-
-        doc
-          .moveTo(rightX, ry + compRowH)
-          .lineTo(rightX + rightW, ry + compRowH)
-          .strokeColor(BORDER)
-          .lineWidth(0.45)
-          .stroke();
-        ry += compRowH;
-      });
-
-      doc
-        .rect(rightX, compTableStartY, rightW, computedTableH)
-        .strokeColor(BORDER)
-        .lineWidth(0.55)
-        .stroke();
-      doc
-        .moveTo(rightX + fieldColW, compTableStartY)
-        .lineTo(rightX + fieldColW, compTableStartY + computedTableH)
-        .strokeColor(BORDER)
-        .lineWidth(0.45)
-        .stroke();
-      doc
-        .moveTo(rightX + fieldColW + valNumColW, compTableStartY)
-        .lineTo(rightX + fieldColW + valNumColW, compTableStartY + computedTableH)
-        .strokeColor(BORDER)
-        .lineWidth(0.45)
-        .stroke();
-
       // PART 2: PROFILE (hidden if empty)
       if (measuredProfile.length > 0) {
         ry += 5;
@@ -1948,7 +1865,12 @@ export async function generateQuotationPdfBuffer(
           .text(custName, rx + 68, y + 28, { width: cardW - 78, ellipsis: true });
         doc.font("Helvetica").fontSize(8)
           .text(custPhone || "-", rx + 68, y + 44, { width: cardW - 78, ellipsis: true })
-          .text(custAddress || "-", rx + 68, y + 60, { width: cardW - 78, height: 34, ellipsis: true });
+          .text(custAddress || "-", rx + 68, y + 60, { width: cardW - 78, height: 22, ellipsis: true });
+
+        if (quotation.referredBy) {
+          doc.fillColor(SLATE_MID).font("Helvetica-Bold").fontSize(8).text("Referred:", rx + 10, y + 84);
+          doc.fillColor(SLATE_DARK).font("Helvetica").fontSize(8).text(quotation.referredBy, rx + 68, y + 84, { width: cardW - 78, ellipsis: true });
+        }
 
         y += 120;
         doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(12).text(`Dear ${custName},`, MARGIN, y);
@@ -2080,6 +2002,19 @@ export async function generateQuotationPdfBuffer(
           { width: 145, ellipsis: true }
         );
 
+      if (quotation.referredBy) {
+        doc
+          .fillColor(SLATE_MID)
+          .font("Helvetica-Bold")
+          .fontSize(8.5)
+          .text("Referred By:", MARGIN + 280, y + 78);
+        doc
+          .fillColor(SLATE_DARK)
+          .font("Helvetica")
+          .fontSize(8.5)
+          .text(quotation.referredBy, MARGIN + 375, y + 78, { width: 145, ellipsis: true });
+      }
+
       // Subtle Forest-Green Divider
       y += 110;
       doc
@@ -2172,30 +2107,164 @@ export async function generateQuotationPdfBuffer(
     doc.addPage();
     let curY = drawHeader();
 
+    const drawProductItemsTable = (
+      title: string,
+      items: ReturnType<typeof parseAdditionalItemsJson>,
+      totalLabel: string,
+      totalAmt: number,
+      yStart: number
+    ): number => {
+      if (items.length === 0) return yStart;
+      let yPos = yStart;
+      const estH = 38 + items.length * 18 + 20;
+      if (yPos + Math.min(estH, 140) > PAGE_H - 42) {
+        doc.addPage();
+        yPos = drawHeader();
+      }
+
+      doc
+        .fillColor(NAVY)
+        .font("Helvetica-Bold")
+        .fontSize(9)
+        .text(title, MARGIN, yPos);
+      yPos += 13;
+
+      const colW = {
+        no: 24,
+        desc: CONTENT_W - 24 - 40 - 76 - 38 - 80,
+        unit: 40,
+        rate: 76,
+        qty: 38,
+        amt: 80,
+      };
+      const hdrH = 15;
+
+      const drawHdr = (yp: number) => {
+        doc.rect(MARGIN, yp, CONTENT_W, hdrH).fill(NAVY);
+        doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(7);
+        let cx = MARGIN;
+        doc.text("No.", cx + 4, yp + 4.5, { width: colW.no - 6 });
+        cx += colW.no;
+        doc.text("Description", cx + 4, yp + 4.5, { width: colW.desc - 8 });
+        cx += colW.desc;
+        doc.text("Unit", cx + 2, yp + 4.5, { width: colW.unit - 4, align: "center" });
+        cx += colW.unit;
+        doc.text("Rate", cx + 2, yp + 4.5, { width: colW.rate - 6, align: "right" });
+        cx += colW.rate;
+        doc.text("Qty", cx + 2, yp + 4.5, { width: colW.qty - 4, align: "center" });
+        cx += colW.qty;
+        doc.text("Amount", cx + 2, yp + 4.5, { width: colW.amt - 6, align: "right" });
+      };
+
+      drawHdr(yPos);
+      yPos += hdrH;
+
+      ADDITIONAL_ITEM_CATEGORIES.forEach((cat) => {
+        const catItems = items.filter((it) => it.categoryKey === cat.key);
+        if (catItems.length === 0) return;
+
+        if (yPos + 30 > PAGE_H - 42) {
+          doc.addPage();
+          yPos = drawHeader();
+          drawHdr(yPos);
+          yPos += hdrH;
+        }
+
+        doc
+          .rect(MARGIN, yPos, CONTENT_W, 14)
+          .fill(BAND_BG)
+          .strokeColor(BORDER)
+          .lineWidth(0.5)
+          .stroke();
+        doc
+          .fillColor(NAVY)
+          .font("Helvetica-Bold")
+          .fontSize(7)
+          .text(cat.title.toUpperCase(), MARGIN + 6, yPos + 3.5, { width: CONTENT_W - 12 });
+        yPos += 14;
+
+        catItems.forEach((item, rIdx) => {
+          doc.font("Helvetica").fontSize(7.2);
+          const descH = doc.heightOfString(item.description, { width: colW.desc - 8 });
+          const rowH = Math.max(15, Math.ceil(descH) + 5.5);
+          if (yPos + rowH > PAGE_H - 42) {
+            doc.addPage();
+            yPos = drawHeader();
+            drawHdr(yPos);
+            yPos += hdrH;
+          }
+          doc
+            .rect(MARGIN, yPos, CONTENT_W, rowH)
+            .fill(rIdx % 2 === 1 ? SLATE_LIGHT : "#ffffff")
+            .strokeColor(BORDER)
+            .lineWidth(0.5)
+            .stroke();
+
+          let cx = MARGIN;
+          doc.fillColor(SLATE_MID).font("Helvetica-Bold").fontSize(7.2).text(String(item.itemNo), cx + 4, yPos + 4, { width: colW.no - 6 });
+          cx += colW.no;
+          doc.fillColor(SLATE_DARK).font("Helvetica").fontSize(7.2).text(item.description, cx + 4, yPos + 4, { width: colW.desc - 8 });
+          cx += colW.desc;
+          doc.fillColor(SLATE_MID).text(item.unit, cx + 2, yPos + 4, { width: colW.unit - 4, align: "center" });
+          cx += colW.unit;
+          doc.fillColor(SLATE_DARK).text(pdfMoney(item.finalRate), cx + 2, yPos + 4, { width: colW.rate - 6, align: "right" });
+          cx += colW.rate;
+          doc.text(String(item.quantity), cx + 2, yPos + 4, { width: colW.qty - 4, align: "center" });
+          cx += colW.qty;
+          doc.font("Helvetica-Bold").text(pdfMoney(item.amount), cx + 2, yPos + 4, { width: colW.amt - 6, align: "right" });
+
+          yPos += rowH;
+        });
+      });
+
+      const subRowH = 17;
+      if (yPos + subRowH > PAGE_H - 42) {
+        doc.addPage();
+        yPos = drawHeader();
+      }
+      doc.rect(MARGIN, yPos, CONTENT_W, subRowH).fill(BAND_BG).strokeColor(BORDER).lineWidth(0.6).stroke();
+      doc.fillColor(NAVY).font("Helvetica-Bold").fontSize(7.6).text(totalLabel, MARGIN + 8, yPos + 4.5, { width: CONTENT_W - colW.amt - 16, align: "right" });
+      doc.text(pdfMoney(totalAmt), MARGIN + CONTENT_W - colW.amt + 2, yPos + 4.5, { width: colW.amt - 8, align: "right" });
+      return yPos + subRowH + 12;
+    };
+
     quotation.components.forEach((comp, idx) => {
       curY = drawComponentCard(comp, idx, curY);
+      const compItems = parseAdditionalItemsJson(comp.pricingItemsJson, comp.sqFtPerUnit);
+      if (compItems.length > 0) {
+        const compTotal = sumAdditionalItemsTotal(compItems);
+        curY = drawProductItemsTable(
+          `ITEM-WISE PRICING & ADDITIONAL CHARGES — ${comp.code} ${comp.name.toUpperCase()}`,
+          compItems,
+          `Product Total (${comp.name})`,
+          compTotal,
+          curY
+        );
+      }
     });
 
-    // Final Summary Section (check space)
-    const summaryNeededH = 310;
-    if (curY + summaryNeededH > PAGE_H - 42) {
-      doc.addPage();
-      curY = drawHeader();
-    }
+    const additionalItems = parseAdditionalItemsJson(quotation.additionalItemsJson);
+    const additionalItemsTotal = sumAdditionalItemsTotal(additionalItems);
 
-    // Quote Total Summary Box
-    doc
-      .fillColor(NAVY)
-      .font("Helvetica-Bold")
-      .fontSize(11)
-      .text("QUOTE TOTAL SUMMARY", MARGIN, curY);
-    curY += 16;
+    if (additionalItems.length > 0) {
+      curY = drawProductItemsTable(
+        "ITEM-WISE PRICING & ADDITIONAL CHARGES",
+        additionalItems,
+        "Additional Items Subtotal",
+        additionalItemsTotal,
+        curY
+      );
+    }
 
     const sumRows: Array<[string, string, boolean?]> = [
       ["No. of Components", `${quotation.totalComponents} Pcs`],
-      ["Total Area (Sq.Ft.)", `${formatNumber(quotation.totalSqFt)} Sq.Ft.`],
-      ["Average Value per Sq.Ft.", pdfMoney(quotation.avgRatePerSqFt)],
-      ["Total Project Cost", pdfMoney(quotation.subtotal)],
+      ...quotation.components.map(
+        (c, cIdx): [string, string] => [
+          `#${cIdx + 1} ${c.code} — ${c.name}`,
+          pdfMoney(c.totalValue),
+        ]
+      ),
+      ["Total Project Cost", pdfMoney(quotation.subtotal), true],
     ];
 
     if (quotation.discountAmount > 0) {
@@ -2213,6 +2282,9 @@ export async function generateQuotationPdfBuffer(
     if (quotation.otherCharges > 0) {
       sumRows.push(["Other Charges", pdfMoney(quotation.otherCharges)]);
     }
+    if (additionalItemsTotal > 0) {
+      sumRows.push(["Item-wise Additional Charges", pdfMoney(additionalItemsTotal)]);
+    }
 
     sumRows.push([
       `GST (${quotation.gstPercent}% – ${quotation.taxTreatment})`,
@@ -2220,13 +2292,48 @@ export async function generateQuotationPdfBuffer(
     ]);
     sumRows.push(["GRAND TOTAL", pdfMoney(quotation.grandTotal), true]);
 
-    const sRowH = 18;
     const sumBoxW = 300;
     const sumBoxX = MARGIN + CONTENT_W - sumBoxW;
+    const sumLabelW = 165;
+    const sumValW = sumBoxW - sumLabelW - 22;
+
+    const measuredSumRows = sumRows.map(([label, val, isGrand]) => {
+      doc.font("Helvetica-Bold").fontSize(isGrand ? 9.5 : 8);
+      const labelH = doc.heightOfString(label, { width: sumLabelW });
+      const rowH = Math.max(20, Math.ceil(labelH) + 10);
+      return { label, val, isGrand: Boolean(isGrand), rowH };
+    });
+
+    const totalSumBoxH = measuredSumRows.reduce((s, r) => s + r.rowH, 0);
+    const leftBankW = CONTENT_W - sumBoxW - 14;
+    let remarksH = 0;
+    if (quotation.remarks) {
+      doc.font("Helvetica").fontSize(7.5);
+      remarksH = Math.ceil(doc.heightOfString(quotation.remarks, { width: leftBankW - 16 })) + 24;
+    }
+    const leftBankMinH = 62 + remarksH;
+    const summaryBlockH = Math.max(totalSumBoxH, leftBankMinH);
+
+    // Check space dynamically before drawing QUOTE TOTAL SUMMARY
+    if (curY + 18 + Math.min(summaryBlockH, 220) > PAGE_H - 42) {
+      doc.addPage();
+      curY = drawHeader();
+    }
+
+    // Quote Total Summary Box
+    doc
+      .fillColor(NAVY)
+      .font("Helvetica-Bold")
+      .fontSize(11)
+      .text("QUOTE TOTAL SUMMARY", MARGIN, curY);
+    curY += 16;
+
+    const bankBoxH =
+      curY + summaryBlockH <= PAGE_H - 42 ? summaryBlockH : Math.max(leftBankMinH, 90);
 
     // Left of summary: Bank & Remarks
     doc
-      .rect(MARGIN, curY, CONTENT_W - sumBoxW - 14, sumRows.length * sRowH)
+      .rect(MARGIN, curY, leftBankW, bankBoxH)
       .fill("#f8fafc")
       .strokeColor(BORDER)
       .lineWidth(0.75)
@@ -2256,24 +2363,31 @@ export async function generateQuotationPdfBuffer(
         .font("Helvetica")
         .fontSize(7.5)
         .text(quotation.remarks, MARGIN + 8, curY + 76, {
-          width: CONTENT_W - sumBoxW - 30,
+          width: leftBankW - 16,
         });
     }
 
-    // Right: Totals Table
+    // Right: Totals Table (dynamic row heights + page break protection)
     let sy = curY;
-    sumRows.forEach(([label, val, isGrand]) => {
+    measuredSumRows.forEach(({ label, val, isGrand, rowH }) => {
+      if (sy + rowH > PAGE_H - 42) {
+        doc.addPage();
+        sy = drawHeader();
+      }
       if (isGrand) {
-        doc.rect(sumBoxX, sy, sumBoxW, sRowH).fill(NAVY);
+        doc.rect(sumBoxX, sy, sumBoxW, rowH).fill(NAVY);
         doc
           .fillColor("#ffffff")
           .font("Helvetica-Bold")
           .fontSize(9.5)
-          .text(label, sumBoxX + 10, sy + 5, { width: 150 });
-        doc.text(val, sumBoxX + 160, sy + 5, { width: 130, align: "right" });
+          .text(label, sumBoxX + 10, sy + 5, { width: sumLabelW });
+        doc.text(val, sumBoxX + 10 + sumLabelW, sy + 5, {
+          width: sumValW + 2,
+          align: "right",
+        });
       } else {
         doc
-          .rect(sumBoxX, sy, sumBoxW, sRowH)
+          .rect(sumBoxX, sy, sumBoxW, rowH)
           .fill("#ffffff")
           .strokeColor(BORDER)
           .lineWidth(0.5)
@@ -2282,17 +2396,25 @@ export async function generateQuotationPdfBuffer(
           .fillColor(SLATE_MID)
           .font("Helvetica-Bold")
           .fontSize(8)
-          .text(label, sumBoxX + 10, sy + 5, { width: 150 });
+          .text(label, sumBoxX + 10, sy + 5, { width: sumLabelW });
         doc
           .fillColor(SLATE_DARK)
           .font("Helvetica-Bold")
           .fontSize(8.5)
-          .text(val, sumBoxX + 160, sy + 5, { width: 130, align: "right" });
+          .text(val, sumBoxX + 10 + sumLabelW, sy + 5, {
+            width: sumValW + 2,
+            align: "right",
+          });
       }
-      sy += sRowH;
+      sy += rowH;
     });
 
     curY = sy + 24;
+
+    if (curY + 65 > PAGE_H - 32) {
+      doc.addPage();
+      curY = drawHeader() + 20;
+    }
 
     // Signatures on Summary Page (with optional signature & stamp images)
     const sigY = Math.max(curY + 26, PAGE_H - 95);

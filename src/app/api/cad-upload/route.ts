@@ -14,7 +14,11 @@ function normalizeFormat(ext: string): string {
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (session.roleName !== "ADMIN" && !hasPermission(session, "settings:write")) {
+  if (
+    session.roleName !== "ADMIN" &&
+    !hasPermission(session, "settings:write") &&
+    !hasPermission(session, "quotations:write")
+  ) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

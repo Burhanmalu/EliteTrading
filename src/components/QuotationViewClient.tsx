@@ -25,6 +25,12 @@ import {
   isVentilationProduct,
 } from "@/lib/drawing-types";
 import { resolveQuotationTheme } from "@/lib/quotation-theme";
+import {
+  ADDITIONAL_ITEM_CATEGORIES,
+  getCategorySubtotals,
+  parseAdditionalItemsJson,
+  sumAdditionalItemsTotal,
+} from "@/lib/quotation-additional-items";
 
 function WhatsAppIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
@@ -67,6 +73,7 @@ interface QuotationViewProps {
     siteLocation: string;
     siteContactPerson?: string | null;
     siteContactNumber?: string | null;
+    referredBy?: string | null;
     quotationDate: string;
     referenceNumber?: string | null;
     salesperson?: string | null;
@@ -90,6 +97,8 @@ interface QuotationViewProps {
     totalPurchaseCost?: number;
     totalGrossProfit?: number;
     overallProfitMargin?: number;
+    snapshotCustomerJson?: string;
+    additionalItemsJson?: string | null;
     termsText?: string | null;
     customer?: {
       id: string;
@@ -132,6 +141,7 @@ interface QuotationViewProps {
       ratePerSqFt: number;
       unitPrice: number;
       totalValue: number;
+      pricingItemsJson?: string | null;
       drawingType: string;
       drawingConfigJson: string;
       customImageUrl?: string | null;
@@ -190,6 +200,8 @@ export function QuotationViewClient({
   const [sharingPdf, setSharingPdf] = useState(false);
 
   const theme = resolveQuotationTheme(quotation.companyBrand, company);
+  const additionalItems = parseAdditionalItemsJson(quotation.additionalItemsJson);
+  const additionalItemsTotal = sumAdditionalItemsTotal(additionalItems);
   const displayCompanyName =
     company.pdfCompanyName ||
     company.companyName ||
@@ -614,6 +626,11 @@ export function QuotationViewClient({
                 {quotation.siteContactNumber ? ` (${quotation.siteContactNumber})` : ""}
               </div>
             )}
+            {quotation.referredBy && (
+              <div className="text-slate-600 mt-0.5">
+                Referred By: <span className="font-medium text-[#252820]">{quotation.referredBy}</span>
+              </div>
+            )}
             <div className="text-[#73786D] mt-0.5">
               Salesperson: {quotation.salesperson || "-"}
             </div>
@@ -662,11 +679,7 @@ export function QuotationViewClient({
             specRows.push(
               ["Profile System", comp.profileSystem || "-"],
               ["Glass", comp.glassType || "-"],
-              ["Sq.Ft. per Window", `${formatNumber(comp.sqFtPerUnit)} Sq.Ft.`],
-              ["Value per Sq.Ft.", formatINR(comp.ratePerSqFt)],
-              ["Unit Price", formatINR(comp.unitPrice)],
-              ["Quantity", `${comp.quantity} Pcs`],
-              ["Total Value", formatINR(comp.totalValue), true]
+              ["Quantity", `${comp.quantity} Pcs`]
             );
 
             if (comp.purchasePrice !== undefined) {
@@ -772,9 +785,250 @@ export function QuotationViewClient({
                     ))}
                   </div>
                 </div>
+
+                {/* Product-Wise Item Pricing & Additional Charges */}
+                {(() => {
+                  const compItems = parseAdditionalItemsJson(
+                    comp.pricingItemsJson,
+                    comp.sqFtPerUnit
+                  );
+                  const compSub = getCategorySubtotals(compItems);
+                  return (
+                    <div className="border-t" style={{ borderColor: theme.border }}>
+                      <div
+                        className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold uppercase tracking-wider"
+                        style={{ backgroundColor: theme.bandBg, color: theme.primary }}
+                      >
+                        <span>
+                          Item-wise Pricing &amp; Additional Charges — {comp.name}
+                        </span>
+                        <span className="font-mono">
+                          Product Total: {formatINR(compSub.total)}
+                        </span>
+                      </div>
+                      {compItems.length === 0 ? (
+                        <div className="px-4 py-3 text-xs text-slate-500 bg-white">
+                          No pricing items selected for this product ({formatINR(0)}).
+                        </div>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-xs">
+                            <thead>
+                              <tr
+                                className="border-b text-[10px] uppercase"
+                                style={{
+                                  backgroundColor: theme.softBg,
+                                  borderColor: theme.border,
+                                  color: theme.primary,
+                                }}
+                              >
+                                <th className="py-1.5 px-3 text-left w-10">No.</th>
+                                <th className="py-1.5 px-3 text-left">Description</th>
+                                <th className="py-1.5 px-3 text-center w-16">Unit</th>
+                                <th className="py-1.5 px-3 text-right w-24">Std Rate</th>
+                                <th className="py-1.5 px-3 text-right w-24">Final Rate</th>
+                                <th className="py-1.5 px-3 text-center w-14">Qty</th>
+                                <th className="py-1.5 px-3 text-right w-28">Amount</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-200 bg-white">
+                              {ADDITIONAL_ITEM_CATEGORIES.map((cat) => {
+                                const catItems = compItems.filter(
+                                  (it) => it.categoryKey === cat.key
+                                );
+                                if (catItems.length === 0) return null;
+                                const catSub = catItems.reduce(
+                                  (s, it) => s + Number(it.amount || 0),
+                                  0
+                                );
+                                return (
+                                  <React.Fragment key={cat.key}>
+                                    <tr style={{ backgroundColor: theme.softBg }}>
+                                      <td
+                                        colSpan={7}
+                                        className="py-1 px-3 text-[10px] font-bold uppercase tracking-wider"
+                                        style={{ color: theme.primary }}
+                                      >
+                                        {cat.title}
+                                      </td>
+                                    </tr>
+                                    {catItems.map((item) => (
+                                      <tr key={item.id}>
+                                        <td className="py-1.5 px-3 font-mono font-bold text-slate-600">
+                                          {item.itemNo}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-[#252820] font-medium">
+                                          <div>{item.description}</div>
+                                          {item.unit === "Sq.Ft." && item.billableAreaSqFt !== null && (
+                                            <div className="text-[10px] text-slate-500 font-mono">
+                                              Area: {item.billableAreaSqFt} Sq.Ft.
+                                            </div>
+                                          )}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-center text-slate-600 font-semibold">
+                                          {item.unit}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono text-slate-500">
+                                          {item.standardRate !== null
+                                            ? formatINR(item.standardRate)
+                                            : "—"}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono font-semibold text-[#252820]">
+                                          {formatINR(item.finalRate)}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-center font-mono font-semibold">
+                                          {item.quantity}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono font-bold text-[#252820]">
+                                          {formatINR(item.amount)}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                    <tr className="bg-slate-50/80 border-t border-slate-200">
+                                      <td
+                                        colSpan={6}
+                                        className="py-1 px-3 text-right text-[10px] font-semibold text-slate-600"
+                                      >
+                                        {cat.title} Subtotal
+                                      </td>
+                                      <td className="py-1 px-3 text-right font-mono font-bold text-[#252820]">
+                                        {formatINR(catSub)}
+                                      </td>
+                                    </tr>
+                                  </React.Fragment>
+                                );
+                              })}
+                            </tbody>
+                            <tfoot>
+                              <tr
+                                className="border-t font-bold"
+                                style={{
+                                  backgroundColor: theme.softBg,
+                                  borderColor: theme.border,
+                                }}
+                              >
+                                <td
+                                  colSpan={6}
+                                  className="py-2 px-3 text-right text-[#252820]"
+                                >
+                                  Product Total ({compItems.length} items)
+                                </td>
+                                <td
+                                  className="py-2 px-3 text-right font-mono"
+                                  style={{ color: theme.primary }}
+                                >
+                                  {formatINR(compSub.total)}
+                                </td>
+                              </tr>
+                            </tfoot>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             );
           })}
+
+          {/* Selected Additional Items Table */}
+          {additionalItems.length > 0 && (
+            <div
+              className="print-break-inside-avoid border rounded-lg overflow-hidden"
+              style={{ borderColor: theme.border }}
+            >
+              <div
+                className="px-4 py-2 text-xs font-bold uppercase tracking-wider text-white"
+                style={{ backgroundColor: theme.primary }}
+              >
+                Item-wise Pricing &amp; Additional Charges
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr
+                      className="border-b text-[10px] uppercase"
+                      style={{ backgroundColor: theme.bandBg, borderColor: theme.border, color: theme.primary }}
+                    >
+                      <th className="py-2 px-3 text-left w-12">No.</th>
+                      <th className="py-2 px-3 text-left">Description</th>
+                      <th className="py-2 px-3 text-center w-16">Unit</th>
+                      <th className="py-2 px-3 text-right w-28">Standard Rate</th>
+                      <th className="py-2 px-3 text-right w-28">Final Rate</th>
+                      <th className="py-2 px-3 text-center w-16">Qty</th>
+                      <th className="py-2 px-3 text-right w-28">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {ADDITIONAL_ITEM_CATEGORIES.map((cat) => {
+                      const catItems = additionalItems.filter((it) => it.categoryKey === cat.key);
+                      if (catItems.length === 0) return null;
+                      const catSubtotal = catItems.reduce((s, it) => s + Number(it.amount || 0), 0);
+                      return (
+                        <React.Fragment key={cat.key}>
+                          <tr style={{ backgroundColor: theme.softBg }}>
+                            <td
+                              colSpan={7}
+                              className="py-1.5 px-3 text-[11px] font-bold uppercase tracking-wider"
+                              style={{ color: theme.primary }}
+                            >
+                              {cat.title}
+                            </td>
+                          </tr>
+                          {catItems.map((item) => (
+                            <tr key={item.id}>
+                              <td className="py-2 px-3 font-mono font-bold text-slate-600">
+                                {item.itemNo}
+                              </td>
+                              <td className="py-2 px-3 text-[#252820] font-medium">
+                                {item.description}
+                              </td>
+                              <td className="py-2 px-3 text-center text-slate-600 font-semibold">
+                                {item.unit}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono text-slate-500">
+                                {item.standardRate !== null ? formatINR(item.standardRate) : "—"}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono font-semibold text-[#252820]">
+                                {formatINR(item.finalRate)}
+                              </td>
+                              <td className="py-2 px-3 text-center font-mono font-semibold">
+                                {item.quantity}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono font-bold text-[#252820]">
+                                {formatINR(item.amount)}
+                              </td>
+                            </tr>
+                          ))}
+                          <tr className="bg-slate-50/80 border-t border-slate-200">
+                            <td colSpan={6} className="py-1.5 px-3 text-right text-[11px] font-semibold text-slate-600">
+                              {cat.title} Subtotal
+                            </td>
+                            <td className="py-1.5 px-3 text-right font-mono font-bold text-[#252820]">
+                              {formatINR(catSubtotal)}
+                            </td>
+                          </tr>
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr
+                      className="border-t font-bold"
+                      style={{ backgroundColor: theme.softBg, borderColor: theme.border }}
+                    >
+                      <td colSpan={6} className="py-2 px-3 text-right text-[#252820]">
+                        Additional Items Subtotal
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono" style={{ color: theme.primary }}>
+                        {formatINR(additionalItemsTotal)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* Quote Total Summary */}
           <div className="print-break-inside-avoid pt-4 grid grid-cols-1 md:grid-cols-12 gap-6">
@@ -805,18 +1059,16 @@ export function QuotationViewClient({
                   <span className="text-slate-600">No. of Components</span>
                   <span className="font-bold">{quotation.totalComponents} Pcs</span>
                 </div>
-                <div className="px-4 py-2 flex justify-between">
-                  <span className="text-slate-600">Total Sq.Ft.</span>
-                  <span className="font-mono font-bold">
-                    {formatNumber(quotation.totalSqFt)} Sq.Ft.
-                  </span>
-                </div>
-                <div className="px-4 py-2 flex justify-between">
-                  <span className="text-slate-600">Average Value per Sq.Ft.</span>
-                  <span className="font-semibold">
-                    {formatINR(quotation.avgRatePerSqFt)}
-                  </span>
-                </div>
+                {quotation.components.map((c, cIdx) => (
+                  <div key={c.id} className="px-4 py-1.5 flex justify-between bg-slate-50/60">
+                    <span className="text-slate-600 truncate pr-2">
+                      #{cIdx + 1} {c.name}
+                    </span>
+                    <span className="font-mono font-semibold text-[#252820] shrink-0">
+                      {formatINR(c.totalValue)}
+                    </span>
+                  </div>
+                ))}
                 <div className="px-4 py-2 flex justify-between">
                   <span className="text-slate-600">Total Project Cost</span>
                   <span className="font-bold">{formatINR(quotation.subtotal)}</span>
@@ -843,6 +1095,12 @@ export function QuotationViewClient({
                   <div className="px-4 py-2 flex justify-between">
                     <span>Other Charges</span>
                     <span>{formatINR(quotation.otherCharges)}</span>
+                  </div>
+                )}
+                {additionalItemsTotal > 0 && (
+                  <div className="px-4 py-2 flex justify-between">
+                    <span>Item-wise Additional Charges</span>
+                    <span>{formatINR(additionalItemsTotal)}</span>
                   </div>
                 )}
                 <div className="px-4 py-2 flex justify-between">

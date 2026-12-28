@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
       include: { role: true },
     });
 
-    if (!user || !user.isActive) {
+    if (!user || !user.isActive || user.deletedAt !== null) {
       return NextResponse.json(
         { error: "Invalid email or password" },
         { status: 401 }
@@ -53,6 +53,7 @@ export async function POST(req: NextRequest) {
       email: user.email,
       roleName: user.role.name,
       permissions,
+      sessionVersion: user.sessionVersion,
     };
 
     const token = await signSessionToken(sessionUser);
