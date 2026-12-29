@@ -678,24 +678,24 @@ export function convertAutoPanelsToFreeform(
   totalWidthMm: number,
   totalHeightMm: number
 ): DrawingPanelConfig[] {
-  const safeW = Math.max(100, Number(totalWidthMm) || 1800);
-  const safeH = Math.max(100, Number(totalHeightMm) || 1500);
-  const totalRatio = panels.reduce((sum, p) => sum + (p.widthRatio || 1), 0) || 1;
+  const safeW = Math.max(1, Number(totalWidthMm) || 1800);
+  const safeH = Math.max(1, Number(totalHeightMm) || 1500);
+  const scaled = scaleAutoPanelWidths(safeW, panels, safeH);
   let cursorX = 0;
 
-  return panels.map((p, idx) => {
-    const ratio = (p.widthRatio || 1) / totalRatio;
-    const w = idx === panels.length - 1 ? Math.max(50, safeW - cursorX) : Math.max(50, Math.round(safeW * ratio));
+  return scaled.map((p, idx) => {
+    const orig = panels[idx];
+    const w = orig?.widthMm && orig.widthMm > 0 ? orig.widthMm : (p.widthMm ?? 400);
     const res: DrawingPanelConfig = {
       ...p,
       material: inferPanelMaterial(p),
-      xMm: cursorX,
-      yMm: 0,
-      widthMm: p.widthMm && p.widthMm > 0 ? p.widthMm : w,
-      heightMm: p.heightMm && p.heightMm > 0 ? p.heightMm : safeH,
+      xMm: Number(cursorX.toFixed(2)),
+      yMm: p.yMm ?? 0,
+      widthMm: w,
+      heightMm: orig?.heightMm && orig.heightMm > 0 ? orig.heightMm : safeH,
       thicknessMm: p.thicknessMm ?? 24,
     };
-    cursorX += res.widthMm!;
+    cursorX += w;
     return res;
   });
 }
@@ -875,8 +875,10 @@ export function scaleFreeformConfig(
 }
 
 /**
- * Evenly distributes totalWidthMm across all panels (to 2 decimal places),
- * ensuring the exact sum of panel widths equals totalWidthMm without altering panel heights.
+ * Evenly distributes totalWidthMm across all panels using exact integer millimetres
+ * when totalWidthMm is an integer (distributing remainder +1 mm to trailing panels
+ * so e.g. 2099/3 -> 699, 700, 700 and 1900/3 -> 633, 633, 634), or 2-decimal precision
+ * for fractional overall widths, ensuring exact sum === totalWidthMm.
  */
 export function distributePanelWidths(
   totalWidthMm: number,
@@ -885,14 +887,26 @@ export function distributePanelWidths(
 ): DrawingPanelConfig[] {
   const safeTotal = Math.max(1, Number(totalWidthMm) || 100);
   const count = Math.max(1, panels.length);
-  const eachW = Number((safeTotal / count).toFixed(2));
-  let cursorX = 0;
+  const isIntTotal = Math.abs(safeTotal - Math.round(safeTotal)) < 0.001;
 
-  return panels.map((p, idx) => {
-    const w =
+  let widths: number[];
+  if (isIntTotal) {
+    const intTotal = Math.max(count, Math.round(safeTotal));
+    const baseW = Math.floor(intTotal / count);
+    const rem = intTotal % count;
+    widths = panels.map((_, idx) => (idx >= count - rem ? baseW + 1 : baseW));
+  } else {
+    const eachW = Number((safeTotal / count).toFixed(2));
+    widths = panels.map((_, idx) =>
       idx === count - 1
         ? Number(Math.max(1, safeTotal - eachW * (count - 1)).toFixed(2))
-        : eachW;
+        : eachW
+    );
+  }
+
+  let cursorX = 0;
+  return panels.map((p, idx) => {
+    const w = widths[idx];
     const updated: DrawingPanelConfig = {
       ...p,
       widthMm: w,
@@ -908,7 +922,8 @@ export function distributePanelWidths(
 
 /**
  * Proportionally scales AUTO-layout panel widths according to each panel's existing
- * widthRatio (preserving unequal ratios like 65/35 or equal 33.33/33.33/33.34).
+ * widthRatio using largest-remainder integer rounding when totalWidthMm is an integer
+ * so the sum of panel widths equals totalWidthMm with zero 1 mm discrepancy.
  */
 export function scaleAutoPanelWidths(
   totalWidthMm: number,
@@ -922,19 +937,53 @@ export function scaleAutoPanelWidths(
     return distributePanelWidths(safeTotal, panels, defaultHeightMm);
   }
 
-  let usedW = 0;
+  const ratios = panels.map((p) => (p.widthRatio || 1) / totalRatio);
+  const isIntTotal = Math.abs(safeTotal - Math.round(safeTotal)) < 0.001;
+
+  let widths: number[];
+  if (isIntTotal) {
+    const intTotal = Math.max(panels.length, Math.round(safeTotal));
+    const exact = ratios.map((r) => intTotal * r);
+    const floors = exact.map((v) => Math.max(1, Math.floor(v)));
+    let diff = intTotal - floors.reduce((a, b) => a + b, 0);
+
+    if (diff > 0) {
+      // Distribute remaining +1 mm to panels with largest fractional part (ties broken from trailing panels)
+      const order = exact
+        .map((v, idx) => ({ idx, frac: v - Math.floor(v) }))
+        .sort((a, b) => (Math.abs(b.frac - a.frac) > 1e-6 ? b.frac - a.frac : b.idx - a.idx));
+      for (let k = 0; k < diff; k++) {
+        floors[order[k % order.length].idx] += 1;
+      }
+    } else if (diff < 0) {
+      for (let k = floors.length - 1; k >= 0 && diff < 0; k--) {
+        if (floors[k] > 1) {
+          const take = Math.min(floors[k] - 1, -diff);
+          floors[k] -= take;
+          diff += take;
+        }
+      }
+    }
+    widths = floors;
+  } else {
+    let usedW = 0;
+    widths = ratios.map((ratio, idx) => {
+      const w =
+        idx === panels.length - 1
+          ? Number(Math.max(1, safeTotal - usedW).toFixed(2))
+          : Number(Math.max(1, safeTotal * ratio).toFixed(2));
+      usedW += w;
+      return w;
+    });
+  }
+
   let cursorX = 0;
   return panels.map((p, idx) => {
-    const ratio = (p.widthRatio || 1) / totalRatio;
-    const w =
-      idx === panels.length - 1
-        ? Number(Math.max(1, safeTotal - usedW).toFixed(2))
-        : Number(Math.max(1, safeTotal * ratio).toFixed(2));
-    usedW += w;
+    const w = widths[idx];
     const updated: DrawingPanelConfig = {
       ...p,
       widthMm: w,
-      widthRatio: Number(ratio.toFixed(6)),
+      widthRatio: Number(ratios[idx].toFixed(6)),
       xMm: Number(cursorX.toFixed(2)),
       yMm: p.yMm ?? 0,
       heightMm: p.heightMm ?? defaultHeightMm,
@@ -1011,12 +1060,24 @@ export function computePanelDimensionMetrics(
   overallHeightMm: number,
   isFreeform: boolean
 ): PanelDimensionMetrics {
-  const totalR = panels.reduce((s, p) => s + (p.widthRatio || 1), 0) || 1;
-  const resolvedWidths = panels.map((p) => {
-    if (p.widthMm !== undefined && p.widthMm > 0) return Number(p.widthMm);
-    return Number(((overallWidthMm * (p.widthRatio || 1)) / totalR).toFixed(2));
+  const safeOverallW = Number.isFinite(Number(overallWidthMm)) && Number(overallWidthMm) > 0 ? Number(overallWidthMm) : 100;
+  const safeOverallH = Number.isFinite(Number(overallHeightMm)) && Number(overallHeightMm) > 0 ? Number(overallHeightMm) : 100;
+  const scaledFallback = !isFreeform
+    ? scaleAutoPanelWidths(safeOverallW, panels, safeOverallH)
+    : null;
+  const resolvedWidths = panels.map((p, idx) => {
+    if (p.widthMm !== undefined && Number.isFinite(Number(p.widthMm)) && Number(p.widthMm) > 0) {
+      return Number(p.widthMm);
+    }
+    if (scaledFallback && scaledFallback[idx]?.widthMm) {
+      return Number(scaledFallback[idx].widthMm);
+    }
+    return Math.round(safeOverallW / Math.max(1, panels.length));
   });
-  const resolvedHeights = panels.map((p) => Number(p.heightMm ?? overallHeightMm));
+  const resolvedHeights = panels.map((p) => {
+    const h = Number(p.heightMm ?? safeOverallH);
+    return Number.isFinite(h) && h > 0 ? h : safeOverallH;
+  });
 
   // Group panels by horizontal row (using yMm in freeform mode; single row in AUTO mode)
   const rowBuckets: Array<{ yMm: number; widthSumMm: number }> = [];

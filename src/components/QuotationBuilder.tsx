@@ -496,6 +496,18 @@ export function QuotationBuilder({
       cleaned = dotParts[0] + "." + dotParts.slice(1).join("");
     }
 
+    const targetCompId = components[index]?.localId;
+    const parsedForClear = parseFloat(cleaned);
+    if (targetCompId && !isNaN(parsedForClear) && parsedForClear > 0) {
+      setRawPanelInputs((prev) => {
+        const next = { ...prev };
+        for (const k of Object.keys(next)) {
+          if (k.startsWith(`${targetCompId}:`)) delete next[k];
+        }
+        return next;
+      });
+    }
+
     setComponents((prev) =>
       prev.map((c, idx) => {
         if (idx !== index) return c;
@@ -876,16 +888,16 @@ export function QuotationBuilder({
         const parsedCfg = prod.defaultPanelsJson
           ? parseDrawingConfig(prod.defaultPanelsJson, prod.drawingType, prod.defaultWidthMm)
           : getDefaultDrawingConfig(prod.drawingType, prod.defaultWidthMm);
-        if (baseWidth !== prod.defaultWidthMm || baseHeight !== prod.defaultHeightMm) {
-          if (isFreeformLayout(parsedCfg)) {
+        if (isFreeformLayout(parsedCfg)) {
+          if (baseWidth !== prod.defaultWidthMm || baseHeight !== prod.defaultHeightMm) {
             return scaleFreeformConfig(parsedCfg, prod.defaultWidthMm, prod.defaultHeightMm, baseWidth, baseHeight);
           }
-          return {
-            ...parsedCfg,
-            panels: scaleAutoPanelWidths(baseWidth, parsedCfg.panels, baseHeight),
-          };
+          return parsedCfg;
         }
-        return parsedCfg;
+        return {
+          ...parsedCfg,
+          panels: scaleAutoPanelWidths(baseWidth, parsedCfg.panels, baseHeight),
+        };
       })(),
       customImageUrl: defaultImg,
       showUpvcFields: showUpvc,
@@ -2146,7 +2158,7 @@ export function QuotationBuilder({
                                                 handleInlinePanelDimText(pIdx, "widthMm", e.target.value)
                                               }
                                               onBlur={() => handleInlinePanelBlur(pIdx, "widthMm")}
-                                              className="w-20 px-1.5 py-0.5 rounded border border-slate-300 font-mono text-right font-semibold focus:outline-none focus:ring-1 focus:ring-[#5D7043]"
+                                              className="w-20 px-1.5 py-0.5 rounded border border-slate-300 bg-white text-[#252820] font-mono text-right font-semibold focus:outline-none focus:ring-1 focus:ring-[#5D7043]"
                                             />
                                           </td>
                                           <td className="py-1 text-right">
@@ -2163,7 +2175,7 @@ export function QuotationBuilder({
                                                 handleInlinePanelDimText(pIdx, "heightMm", e.target.value)
                                               }
                                               onBlur={() => handleInlinePanelBlur(pIdx, "heightMm")}
-                                              className="w-20 px-1.5 py-0.5 rounded border border-slate-300 font-mono text-right font-semibold focus:outline-none focus:ring-1 focus:ring-[#5D7043]"
+                                              className="w-20 px-1.5 py-0.5 rounded border border-slate-300 bg-white text-[#252820] font-mono text-right font-semibold focus:outline-none focus:ring-1 focus:ring-[#5D7043]"
                                             />
                                           </td>
                                           <td className="py-1 text-right">
@@ -2216,7 +2228,7 @@ export function QuotationBuilder({
                                     ? `Exceeds overall height by ${Number((maxPanelH - comp.heightMm).toFixed(2))} mm`
                                     : Math.abs(diffW) > 0.05
                                     ? `Remaining width: ${diffW} mm${panelRows.length > 1 ? ` (Row ${narrowestRowIndex})` : ""}`
-                                    : `Matched${panelRows.length > 1 ? ` (${panelRows.length} rows)` : ""}: ${sumPanelW} × ${maxPanelH} mm`}
+                                    : `Synchronized${panelRows.length > 1 ? ` (${panelRows.length} rows)` : ""}: ${sumPanelW} × ${maxPanelH} mm (Remaining: 0 mm)`}
                                 </span>
                                 <span className="font-mono">
                                   {panelRows.length > 1
@@ -2288,7 +2300,15 @@ export function QuotationBuilder({
                               type="button"
                               onClick={() =>
                                 updateComponent(idx, {
-                                  drawingConfig: { ...comp.drawingConfig, layoutMode: "AUTO" },
+                                  drawingConfig: {
+                                    ...comp.drawingConfig,
+                                    layoutMode: "AUTO",
+                                    panels: distributePanelWidths(
+                                      comp.widthMm,
+                                      comp.drawingConfig.panels,
+                                      comp.heightMm
+                                    ),
+                                  },
                                 })
                               }
                               className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
@@ -2342,7 +2362,13 @@ export function QuotationBuilder({
                                 updateComponent(idx, {
                                   drawingConfig: {
                                     ...comp.drawingConfig,
-                                    panels: [...comp.drawingConfig.panels, newP],
+                                    panels: isIndep
+                                      ? [...comp.drawingConfig.panels, newP]
+                                      : distributePanelWidths(
+                                          comp.widthMm,
+                                          [...comp.drawingConfig.panels, newP],
+                                          comp.heightMm
+                                        ),
                                   },
                                 });
                               }}
@@ -2438,7 +2464,12 @@ export function QuotationBuilder({
                                     const nextPanels = [...comp.drawingConfig.panels];
                                     nextPanels.splice(pIdx + 1, 0, copy);
                                     updateComponent(idx, {
-                                      drawingConfig: { ...comp.drawingConfig, panels: nextPanels },
+                                      drawingConfig: {
+                                        ...comp.drawingConfig,
+                                        panels: isIndep
+                                          ? nextPanels
+                                          : distributePanelWidths(comp.widthMm, nextPanels, comp.heightMm),
+                                      },
                                     });
                                   }}
                                   className="px-1.5 py-0.5 rounded border border-[#E2E5DC] bg-white text-[10px] hover:bg-[#E9EDE3]"
@@ -2452,7 +2483,12 @@ export function QuotationBuilder({
                                   onClick={() => {
                                     const nextPanels = comp.drawingConfig.panels.filter((_, i) => i !== pIdx);
                                     updateComponent(idx, {
-                                      drawingConfig: { ...comp.drawingConfig, panels: nextPanels },
+                                      drawingConfig: {
+                                        ...comp.drawingConfig,
+                                        panels: isIndep
+                                          ? nextPanels
+                                          : distributePanelWidths(comp.widthMm, nextPanels, comp.heightMm),
+                                      },
                                     });
                                   }}
                                   className="px-1.5 py-0.5 rounded border border-rose-200 bg-rose-50 text-rose-600 text-[10px] disabled:opacity-30"
@@ -2619,105 +2655,6 @@ export function QuotationBuilder({
                         </div>
                       </div>
                     </div>
-
-                    {/* Section: Internal Purchase Price & Profitability (Confidential) */}
-                    {canFinance && (
-                      <div className="bg-[#F6F7F3] border border-[#5D7043]/30 rounded-lg p-3">
-                        <div className="flex items-center justify-between mb-2">
-                          <div className="flex items-center gap-1.5">
-                            <DollarSign className="w-3.5 h-3.5 text-[#5D7043]" />
-                            <span className="text-[11px] font-bold text-[#5D7043] uppercase tracking-wider">
-                              Internal Purchase Price &amp; Profitability
-                            </span>
-                          </div>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#5D7043]/15 text-[#465633] uppercase tracking-wider">
-                            INTERNAL – CONFIDENTIAL
-                          </span>
-                        </div>
-
-                        {(() => {
-                          const profitInfo = calculateComponentProfit(
-                            comp.unitPrice,
-                            comp.purchasePrice ?? 0,
-                            comp.quantity
-                          );
-                          const isProfitable = profitInfo.grossProfit >= 0;
-
-                          return (
-                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
-                              <div>
-                                <label className="block text-[11px] text-[#73786D] mb-0.5 font-medium">
-                                  Purchase Price (₹) / Unit
-                                </label>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  step="0.01"
-                                  value={
-                                    comp.rawPurchasePrice !== undefined
-                                      ? comp.rawPurchasePrice
-                                      : (comp.purchasePrice ?? 0)
-                                  }
-                                  onChange={(e) => {
-                                    const valStr = e.target.value;
-                                    const valNum = Math.max(0, parseFloat(valStr) || 0);
-                                    updateComponent(idx, {
-                                      purchasePrice: valNum,
-                                      rawPurchasePrice: valStr,
-                                    });
-                                  }}
-                                  onBlur={() => {
-                                    updateComponent(idx, {
-                                      rawPurchasePrice: undefined,
-                                    });
-                                  }}
-                                  placeholder="0.00"
-                                  className="w-full px-2 py-1 rounded border border-[#E2E5DC] bg-white font-mono font-semibold text-[#252820] focus:ring-1 focus:ring-[#5D7043]"
-                                />
-                              </div>
-                              <div>
-                                <div className="text-[11px] text-[#73786D]">Total Purchase Cost</div>
-                                <div className="font-mono font-bold text-[#252820] mt-1">
-                                  {formatINR(profitInfo.totalPurchase)}
-                                </div>
-                                <div className="text-[10px] text-[#73786D]">
-                                  {comp.quantity} pcs @ {formatINR(comp.purchasePrice ?? 0)}
-                                </div>
-                              </div>
-                              <div>
-                                <div className="text-[11px] text-[#73786D]">Total Selling Price</div>
-                                <div className="font-mono font-bold text-[#252820] mt-1">
-                                  {formatINR(comp.totalValue)}
-                                </div>
-                                <div className="text-[10px] text-[#73786D]">
-                                  {comp.quantity} pcs @ {formatINR(comp.unitPrice)}
-                                </div>
-                              </div>
-                              <div>
-                                <div className="text-[11px] text-[#73786D]">Gross Profit</div>
-                                <div
-                                  className={`font-mono font-bold mt-1 ${
-                                    isProfitable ? "text-emerald-700" : "text-rose-600"
-                                  }`}
-                                >
-                                  {formatINR(profitInfo.grossProfit)}
-                                </div>
-                              </div>
-                              <div>
-                                <div className="text-[11px] text-[#73786D]">Profit Margin (%)</div>
-                                <div
-                                  className={`font-mono font-bold text-sm mt-0.5 ${
-                                    isProfitable ? "text-emerald-700" : "text-rose-600"
-                                  }`}
-                                >
-                                  {profitInfo.profitMargin.toFixed(2)}%
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    )}
 
                     {/* Profile Details (UPVC or Configurable) */}
                     <div>
@@ -2934,6 +2871,105 @@ export function QuotationBuilder({
                     updateComponent(idx, { pricingItems: nextItems })
                   }
                 />
+
+                {/* Section: Internal Purchase Price & Profitability (Confidential) */}
+                {canFinance && (
+                  <div className="bg-[#F6F7F3] border border-[#5D7043]/30 rounded-lg p-3">
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <DollarSign className="w-3.5 h-3.5 text-[#5D7043]" />
+                        <span className="text-[11px] font-bold text-[#5D7043] uppercase tracking-wider">
+                          Internal Purchase Price &amp; Profitability
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#5D7043]/15 text-[#465633] uppercase tracking-wider">
+                        INTERNAL – CONFIDENTIAL
+                      </span>
+                    </div>
+
+                    {(() => {
+                      const profitInfo = calculateComponentProfit(
+                        comp.unitPrice,
+                        comp.purchasePrice ?? 0,
+                        comp.quantity
+                      );
+                      const isProfitable = profitInfo.grossProfit >= 0;
+
+                      return (
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+                          <div>
+                            <label className="block text-[11px] text-[#73786D] mb-0.5 font-medium">
+                              Purchase Price (₹) / Unit
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={
+                                comp.rawPurchasePrice !== undefined
+                                  ? comp.rawPurchasePrice
+                                  : (comp.purchasePrice ?? 0)
+                              }
+                              onChange={(e) => {
+                                const valStr = e.target.value;
+                                const valNum = Math.max(0, parseFloat(valStr) || 0);
+                                updateComponent(idx, {
+                                  purchasePrice: valNum,
+                                  rawPurchasePrice: valStr,
+                                });
+                              }}
+                              onBlur={() => {
+                                updateComponent(idx, {
+                                  rawPurchasePrice: undefined,
+                                });
+                              }}
+                              placeholder="0.00"
+                              className="w-full px-2 py-1 rounded border border-[#E2E5DC] bg-white font-mono font-semibold text-[#252820] focus:ring-1 focus:ring-[#5D7043]"
+                            />
+                          </div>
+                          <div>
+                            <div className="text-[11px] text-[#73786D]">Total Purchase Cost</div>
+                            <div className="font-mono font-bold text-[#252820] mt-1">
+                              {formatINR(profitInfo.totalPurchase)}
+                            </div>
+                            <div className="text-[10px] text-[#73786D]">
+                              {comp.quantity} pcs @ {formatINR(comp.purchasePrice ?? 0)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[11px] text-[#73786D]">Total Selling Price</div>
+                            <div className="font-mono font-bold text-[#252820] mt-1">
+                              {formatINR(comp.totalValue)}
+                            </div>
+                            <div className="text-[10px] text-[#73786D]">
+                              {comp.quantity} pcs @ {formatINR(comp.unitPrice)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[11px] text-[#73786D]">Gross Profit</div>
+                            <div
+                              className={`font-mono font-bold mt-1 ${
+                                isProfitable ? "text-emerald-700" : "text-rose-600"
+                              }`}
+                            >
+                              {formatINR(profitInfo.grossProfit)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[11px] text-[#73786D]">Profit Margin (%)</div>
+                            <div
+                              className={`font-mono font-bold text-sm mt-0.5 ${
+                                isProfitable ? "text-emerald-700" : "text-rose-600"
+                              }`}
+                            >
+                              {profitInfo.profitMargin.toFixed(2)}%
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
                   </>
                 )}
               </div>
