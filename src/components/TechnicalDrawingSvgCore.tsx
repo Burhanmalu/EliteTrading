@@ -379,33 +379,22 @@ export function TechnicalDrawingSvgCore({
 
             {/* Panels (Editable Overlay when backgroundCadUrl is present) */}
             {showOverlay &&
-              panelRects.map((pr, idx) =>
-                freeform ? (
-                  <FreeformPanelRenderer
-                    key={pr.panel.id || idx}
-                    rect={pr}
-                    compact={compact}
-                    isInvalid={showValidationErrors && Boolean(freeformValidation?.invalidPanelIndices.includes(idx))}
-                    overlayMode={Boolean(backgroundCadUrl)}
-                    sashFill={sashFill}
-                    frameStroke={frameStroke}
-                  />
-                ) : (
-                  <PanelRenderer
-                    key={pr.panel.id || idx}
-                    rect={pr}
-                    sashThickness={sashThickness}
-                    isMetal={isMetal}
-                    isFrameless={isFrameless}
-                    compact={compact}
-                    totalPanels={panelRects.length}
-                    panelIdx={idx}
-                    overlayMode={Boolean(backgroundCadUrl)}
-                    sashFill={sashFill}
-                    frameStroke={frameStroke}
-                  />
-                )
-              )}
+              panelRects.map((pr, idx) => (
+                <PanelRenderer
+                  key={pr.panel.id || idx}
+                  rect={pr}
+                  sashThickness={sashThickness}
+                  isMetal={isMetal}
+                  isFrameless={isFrameless}
+                  compact={compact}
+                  totalPanels={panelRects.length}
+                  panelIdx={idx}
+                  overlayMode={Boolean(backgroundCadUrl)}
+                  sashFill={sashFill}
+                  frameStroke={frameStroke}
+                  isInvalid={freeform && showValidationErrors && Boolean(freeformValidation?.invalidPanelIndices.includes(idx))}
+                />
+              ))}
 
             {/* Total Width Dimension (Bottom) */}
             <g>
@@ -887,295 +876,6 @@ function PanelPatternRenderer({
   return null;
 }
 
-function FreeformPanelRenderer({
-  rect,
-  compact,
-  isInvalid,
-  overlayMode = false,
-  sashFill,
-  frameStroke,
-  totalPanels = 1,
-  panelIdx = 0,
-}: {
-  rect: {
-    panel: DrawingPanelConfig;
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-    mm: number;
-    hMm: number;
-  };
-  compact: boolean;
-  isInvalid: boolean;
-  overlayMode?: boolean;
-  sashFill?: string;
-  frameStroke?: string;
-  totalPanels?: number;
-  panelIdx?: number;
-}) {
-  const { panel, x, y, w, h, mm, hMm } = rect;
-  const material = inferPanelMaterial(panel);
-  const thicknessPx = Math.max(1.2, Math.min(5, ((panel.thicknessMm || 24) / 24) * (compact ? 1.8 : 2.8)));
-
-  let fill = "#e0f2fe";
-  let stroke = frameStroke || "#334155";
-  let textColor = "#0f172a";
-  if (material === "WOOD") {
-    fill = "#e6c79c";
-    stroke = "#7c4a1d";
-    textColor = "#4a2a0d";
-  } else if (material === "ALUMINIUM") {
-    fill = "#cbd5e1";
-    stroke = "#334155";
-    textColor = "#1e293b";
-  } else if (material === "MESH") {
-    fill = "#f8fafc";
-    stroke = "#475569";
-  } else if (material === "UPVC_PANEL") {
-    fill = "#f1f5f9";
-    stroke = "#475569";
-  } else if (material === "LOUVER") {
-    fill = "#e2e8f0";
-    stroke = "#334155";
-  }
-
-  const showLabels = w >= (compact ? 18 : 26) && h >= (compact ? 16 : 24);
-  const showDims = !compact && w >= 42 && h >= 32;
-
-  return (
-    <g>
-      <rect
-        x={x}
-        y={y}
-        width={Math.max(1, w)}
-        height={Math.max(1, h)}
-        fill={fill}
-        fillOpacity={overlayMode ? 0.22 : 1}
-        stroke={isInvalid ? "#dc2626" : stroke}
-        strokeWidth={isInvalid ? 1.8 : thicknessPx}
-        strokeDasharray={isInvalid ? "3,2" : undefined}
-      />
-
-      {/* Custom Architectural Pattern OR Grid Divisions (Rows x Cols) */}
-      {panel.pattern && panel.pattern !== "NONE" ? (
-        <PanelPatternRenderer
-          panel={panel}
-          gx={x + 2}
-          gy={y + 2}
-          gw={Math.max(4, w - 4)}
-          gh={Math.max(4, h - 4)}
-          compact={compact}
-          totalPanels={totalPanels}
-          panelIdx={panelIdx}
-        />
-      ) : (
-        ((panel.rows && panel.rows > 1) || (panel.cols && panel.cols > 1)) && (
-          <g stroke={stroke} strokeWidth={1.1} opacity={0.85}>
-            {Array.from({ length: Math.max(0, (panel.cols || 1) - 1) }).map((_, ci) => {
-              const lx = x + ((ci + 1) * w) / (panel.cols || 1);
-              return <line key={`fc-${ci}`} x1={lx} y1={y} x2={lx} y2={y + h} />;
-            })}
-            {Array.from({ length: Math.max(0, (panel.rows || 1) - 1) }).map((_, ri) => {
-              const ly = y + ((ri + 1) * h) / (panel.rows || 1);
-              return <line key={`fr-${ri}`} x1={x} y1={ly} x2={x + w} y2={ly} />;
-            })}
-          </g>
-        )
-      )}
-
-      {/* Door Sash Frame, Handles & Flush Bolts for Openable/French Door Panels */}
-      {(panel.kind === "OPENABLE_LEFT" || panel.kind === "OPENABLE_RIGHT" || panel.kind === "FRENCH_DOOR") &&
-        w > 18 &&
-        h > 30 && (
-          <g>
-            <rect
-              x={x + 3}
-              y={y + 3}
-              width={Math.max(2, w - 6)}
-              height={Math.max(2, h - 6)}
-              fill="none"
-              stroke={sashFill && sashFill !== "transparent" && sashFill !== "#ffffff" ? sashFill : (frameStroke || "#1e293b")}
-              strokeWidth={compact ? 1.4 : 2}
-            />
-            {panel.kind === "OPENABLE_LEFT" ? (
-              <g>
-                <rect x={x + w - 7} y={y + h / 2 - 9} width={3.5} height={18} rx={1} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.6" />
-                <rect x={x + w - 6} y={y + 7} width={2.5} height={7} rx={0.8} fill="#94a3b8" stroke="#0f172a" strokeWidth="0.4" />
-                <rect x={x + w - 6} y={y + h - 14} width={2.5} height={7} rx={0.8} fill="#94a3b8" stroke="#0f172a" strokeWidth="0.4" />
-              </g>
-            ) : (
-              <g>
-                <rect x={x + 3.5} y={y + h / 2 - 11} width={4} height={22} rx={1} fill="#0f172a" />
-                <rect x={x + 4} y={y + h / 2 - 3} width={10} height={2.5} rx={0.8} fill="#cbd5e1" stroke="#0f172a" strokeWidth="0.5" />
-                <circle cx={x + 5.5} cy={y + h / 2 + 5} r={1.2} fill="#f59e0b" />
-                <rect x={x + 3.5} y={y + 7} width={2.5} height={7} rx={0.8} fill="#94a3b8" stroke="#0f172a" strokeWidth="0.4" />
-                <rect x={x + 3.5} y={y + h - 14} width={2.5} height={7} rx={0.8} fill="#94a3b8" stroke="#0f172a" strokeWidth="0.4" />
-              </g>
-            )}
-          </g>
-        )}
-
-      {/* Material visual texture */}
-      {material === "GLASS" && w > 14 && h > 14 && (
-        <g stroke="#bae6fd" strokeWidth="1" opacity="0.85">
-          <line x1={x + 4} y1={y + h - 4} x2={x + Math.min(w - 4, h - 4)} y2={y + 4} />
-          <line x1={x + 10} y1={y + h - 4} x2={x + Math.min(w - 4, h - 4) + 6} y2={y + 10} />
-        </g>
-      )}
-      {material === "WOOD" && w > 14 && h > 14 && (
-        <g stroke="#b8844c" strokeWidth="0.7" opacity="0.45">
-          <line x1={x + 3} y1={y + h * 0.25} x2={x + w - 3} y2={y + h * 0.25} />
-          <line x1={x + 3} y1={y + h * 0.5} x2={x + w - 3} y2={y + h * 0.5} />
-          <line x1={x + 3} y1={y + h * 0.75} x2={x + w - 3} y2={y + h * 0.75} />
-        </g>
-      )}
-      {material === "MESH" && (
-        <rect
-          x={x + 1}
-          y={y + 1}
-          width={Math.max(1, w - 2)}
-          height={Math.max(1, h - 2)}
-          fill={`url(#mesh-${compact ? "c" : "f"})`}
-        />
-      )}
-      {material === "LOUVER" && h > 16 && (
-        <g stroke="#64748b" strokeWidth="0.8" opacity="0.7">
-          {Array.from({ length: Math.max(2, Math.floor(h / 7)) }).map((_, li) => {
-            const ly = y + 4 + li * 7;
-            if (ly >= y + h - 3) return null;
-            return <line key={li} x1={x + 3} y1={ly} x2={x + w - 3} y2={ly} />;
-          })}
-        </g>
-      )}
-
-      {/* Internal Vertical Sections (if configured) */}
-      {Array.isArray(panel.sections) && panel.sections.length > 0 && (() => {
-        const totalSecH = panel.sections.reduce((s, sec) => s + (sec.heightMm || 0), 0) || hMm;
-        let secCursorY = y;
-        return (
-          <g>
-            {panel.sections.map((sec, sIdx) => {
-              const secH = Math.max(2, ((sec.heightMm || 100) / Math.max(hMm, totalSecH)) * h);
-              const sy = secCursorY;
-              secCursorY += secH;
-              const sFill =
-                sec.material === "WOOD"
-                  ? "#e6c79c"
-                  : sec.material === "ALUMINIUM"
-                  ? "#cbd5e1"
-                  : sec.material === "UPVC_PANEL"
-                  ? "#f1f5f9"
-                  : sec.material === "MESH"
-                  ? "#f8fafc"
-                  : sec.material === "LOUVER"
-                  ? "#e2e8f0"
-                  : "#e0f2fe";
-              const sStroke = sec.material === "WOOD" ? "#7c4a1d" : "#334155";
-              return (
-                <g key={sec.id || sIdx}>
-                  <rect
-                    x={x}
-                    y={sy}
-                    width={Math.max(1, w)}
-                    height={secH}
-                    fill={sFill}
-                    fillOpacity={overlayMode ? 0.22 : 1}
-                    stroke={sStroke}
-                    strokeWidth={1.1}
-                  />
-                  {sec.material === "MESH" && (
-                    <rect x={x + 1} y={sy + 1} width={Math.max(1, w - 2)} height={Math.max(1, secH - 2)} fill={`url(#mesh-${compact ? "c" : "f"})`} />
-                  )}
-                  {sec.material === "WOOD" && w > 14 && secH > 14 && (
-                    <g stroke="#b8844c" strokeWidth="0.6" opacity="0.45">
-                      <line x1={x + 3} y1={sy + secH * 0.35} x2={x + w - 3} y2={sy + secH * 0.35} />
-                      <line x1={x + 3} y1={sy + secH * 0.7} x2={x + w - 3} y2={sy + secH * 0.7} />
-                    </g>
-                  )}
-                  {((sec.rows && sec.rows > 1) || (sec.cols && sec.cols > 1)) && (
-                    <g stroke={sStroke} strokeWidth={0.9} opacity={0.8}>
-                      {Array.from({ length: Math.max(0, (sec.cols || 1) - 1) }).map((__, ci) => (
-                        <line key={`sc-${ci}`} x1={x + ((ci + 1) * w) / (sec.cols || 1)} y1={sy} x2={x + ((ci + 1) * w) / (sec.cols || 1)} y2={sy + secH} />
-                      ))}
-                      {Array.from({ length: Math.max(0, (sec.rows || 1) - 1) }).map((__, ri) => (
-                        <line key={`sr-${ri}`} x1={x} y1={sy + ((ri + 1) * secH) / (sec.rows || 1)} x2={x + w} y2={sy + ((ri + 1) * secH) / (sec.rows || 1)} />
-                      ))}
-                    </g>
-                  )}
-                  {!compact && w >= 36 && secH >= 20 && (
-                    <text x={x + w / 2} y={sy + secH / 2 + 3} textAnchor="middle" fontSize="6.5" fontFamily="monospace" fontWeight="700" fill="#1e293b">
-                      {sec.label ? `${sec.label} ` : ""}{mm}×{sec.heightMm}
-                    </text>
-                  )}
-                </g>
-              );
-            })}
-          </g>
-        );
-      })()}
-
-      {/* Sliding Direction Arrows */}
-      {panel.slideDirection && panel.slideDirection !== "NONE" && w > 24 && h > 20 && (
-        <g stroke="#0f172a" strokeWidth={compact ? 1.2 : 1.5}>
-          {panel.slideDirection === "RIGHT" && (
-            <line x1={x + w * 0.25} y1={y + h * 0.72} x2={x + w * 0.75} y2={y + h * 0.72} markerEnd="url(#slide-arrow)" />
-          )}
-          {panel.slideDirection === "LEFT" && (
-            <line x1={x + w * 0.75} y1={y + h * 0.72} x2={x + w * 0.25} y2={y + h * 0.72} markerEnd="url(#slide-arrow)" />
-          )}
-          {panel.slideDirection === "BOTH" && (
-            <>
-              <line x1={x + w * 0.45} y1={y + h * 0.72} x2={x + w * 0.2} y2={y + h * 0.72} markerEnd="url(#slide-arrow)" />
-              <line x1={x + w * 0.55} y1={y + h * 0.72} x2={x + w * 0.8} y2={y + h * 0.72} markerEnd="url(#slide-arrow)" />
-            </>
-          )}
-        </g>
-      )}
-
-      {/* Center Panel Label & Compact Dimensions (when no internal sections override the center) */}
-      {showLabels && !(Array.isArray(panel.sections) && panel.sections.length > 0) && (
-        <g>
-          <rect
-            x={x + w / 2 - (showDims ? 22 : 13)}
-            y={y + h / 2 - (showDims ? 11 : 7)}
-            width={showDims ? 44 : 26}
-            height={showDims ? 23 : 14}
-            rx={3}
-            fill="#ffffff"
-            fillOpacity={0.88}
-            stroke={isInvalid ? "#dc2626" : "#94a3b8"}
-            strokeWidth="0.6"
-          />
-          <text
-            x={x + w / 2}
-            y={y + h / 2 - (showDims ? 1 : -3)}
-            textAnchor="middle"
-            fontSize={compact ? "7" : "8.5"}
-            fontWeight="800"
-            fill={isInvalid ? "#b91c1c" : textColor}
-          >
-            {panel.label}
-          </text>
-          {showDims && (
-            <text
-              x={x + w / 2}
-              y={y + h / 2 + 9}
-              textAnchor="middle"
-              fontSize="6.5"
-              fontFamily="monospace"
-              fontWeight="600"
-              fill={isInvalid ? "#b91c1c" : "#334155"}
-            >
-              {mm}×{hMm}
-            </text>
-          )}
-        </g>
-      )}
-    </g>
-  );
-}
-
 function PanelRenderer({
   rect,
   sashThickness,
@@ -1187,6 +887,7 @@ function PanelRenderer({
   overlayMode = false,
   sashFill,
   frameStroke,
+  isInvalid = false,
 }: {
   rect: {
     panel: DrawingPanelConfig;
@@ -1204,6 +905,7 @@ function PanelRenderer({
   overlayMode?: boolean;
   sashFill?: string;
   frameStroke?: string;
+  isInvalid?: boolean;
 }) {
   const { panel, x, y, w, h } = rect;
   const gx = x + sashThickness;
@@ -1226,6 +928,12 @@ function PanelRenderer({
   const glassFill =
     panel.material === "WOOD"
       ? "#e6c79c"
+      : panel.material === "ALUMINIUM"
+      ? "#cbd5e1"
+      : panel.material === "UPVC_PANEL"
+      ? "#f1f5f9"
+      : panel.material === "LOUVER"
+      ? "#e2e8f0"
       : isMesh
       ? "#f8fafc"
       : isFrameless
@@ -1263,8 +971,9 @@ function PanelRenderer({
         height={h}
         fill={sashFill || (isMetal ? "#475569" : isFrameless ? "transparent" : "#ffffff")}
         fillOpacity={overlayMode ? 0.12 : 1}
-        stroke={isFrameless ? "#64748b" : (frameStroke || "#334155")}
-        strokeWidth={isFrameless ? 1 : 1.2}
+        stroke={isInvalid ? "#dc2626" : isFrameless ? "#64748b" : (frameStroke || "#334155")}
+        strokeWidth={isInvalid ? 1.8 : isFrameless ? 1 : 1.2}
+        strokeDasharray={isInvalid ? "3,2" : undefined}
       />
 
       {/* Glass / Mesh Pane */}
