@@ -804,7 +804,11 @@ export function DrawingEditorModal({
                 )}
 
                 {uploadError && (
-                  <div className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                  <div
+                    role="alert"
+                    data-auto-scroll="true"
+                    className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs"
+                  >
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{uploadError}</span>
                   </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Plus,
@@ -351,6 +351,8 @@ export function QuotationBuilder({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  const customerNameRef = useRef<HTMLInputElement | null>(null);
+  const quotationDateRef = useRef<HTMLInputElement | null>(null);
 
   // Brand Creation Modal State
   const [newBrandModalOpen, setNewBrandModalOpen] = useState(false);
@@ -1027,10 +1029,12 @@ export function QuotationBuilder({
     setSuccessMsg("");
     if (!customerName.trim()) {
       setError("Please enter Customer Name.");
+      customerNameRef.current?.focus({ preventScroll: true });
       return;
     }
     if (!quotationDate) {
       setError("Please select Quotation Date.");
+      quotationDateRef.current?.focus({ preventScroll: true });
       return;
     }
     if (components.length === 0) {
@@ -1156,12 +1160,20 @@ export function QuotationBuilder({
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm flex items-center gap-2">
+        <div
+          role="alert"
+          data-auto-scroll="true"
+          className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm flex items-center gap-2"
+        >
           <AlertCircle className="w-4 h-4 shrink-0" /> {error}
         </div>
       )}
       {successMsg && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm flex items-center gap-2">
+        <div
+          role="status"
+          data-auto-scroll="true"
+          className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm flex items-center gap-2"
+        >
           <CheckCircle2 className="w-4 h-4 shrink-0" /> {successMsg}
         </div>
       )}
@@ -1208,6 +1220,7 @@ export function QuotationBuilder({
               Customer Name *
             </label>
             <input
+              ref={customerNameRef}
               required
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
@@ -1313,6 +1326,7 @@ export function QuotationBuilder({
               Quotation Date *
             </label>
             <input
+              ref={quotationDateRef}
               required
               type="date"
               value={quotationDate}

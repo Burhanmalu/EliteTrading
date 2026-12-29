@@ -366,7 +366,11 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
           </p>
         </div>
         {msg && (
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+          <div
+            role="status"
+            data-auto-scroll="true"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold"
+          >
             <CheckCircle2 className="w-4 h-4" /> {msg}
           </div>
         )}
@@ -1215,7 +1219,11 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                     </div>
 
                     {deleteQuotationWarning ? (
-                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1.5">
+                      <div
+                        role="alert"
+                        data-auto-scroll="true"
+                        className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1.5"
+                      >
                         <div className="font-bold flex items-center gap-1.5">
                           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                           Referenced in {deleteQuotationWarning.count} Existing Quotation(s)
@@ -1231,7 +1239,11 @@ export function SettingsClient({ isAdmin }: { isAdmin: boolean }) {
                     )}
 
                     {deleteError && (
-                      <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-medium">
+                      <div
+                        role="alert"
+                        data-auto-scroll="true"
+                        className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-medium"
+                      >
                         {deleteError}
                       </div>
                     )}

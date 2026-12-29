@@ -95,7 +95,11 @@ export function LoginForm() {
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm">
+            <div
+              role="alert"
+              data-auto-scroll="true"
+              className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm"
+            >
               {error}
             </div>
           )}

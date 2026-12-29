@@ -496,7 +496,7 @@ export function FinanceClient() {
         </div>
 
         {error ? (
-          <div className="p-6 text-center text-sm text-rose-600">{error}</div>
+          <div role="alert" data-auto-scroll="true" className="p-6 text-center text-sm text-rose-600">{error}</div>
         ) : loading ? (
           <div className="p-10 flex items-center justify-center gap-2 text-sm text-[#73786D]">
             <Loader2 className="w-4 h-4 animate-spin" />
