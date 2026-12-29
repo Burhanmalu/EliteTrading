@@ -203,9 +203,9 @@ export async function generateQuotationPdfBuffer(
     const theme = resolveQuotationTheme(quotation.companyBrand, company);
     const isNational = theme.isNational;
 
-    const NAVY = isNational ? theme.primary : "#465633";
+    const NAVY = isNational ? theme.primary : theme.headerBg;
     const ACCENT = theme.accent;
-    const BAND_BG = isNational ? "#EFF6FF" : "#E9EDE3";
+    const BAND_BG = theme.bandBg;
     const SLATE_DARK = isNational ? "#0F172A" : "#252820";
     const SLATE_MID = isNational ? "#475569" : "#73786D";
     const SLATE_LIGHT = isNational ? "#F8FAFC" : "#F6F7F3";
@@ -2496,7 +2496,7 @@ export async function generateQuotationPdfBuffer(
         return 72;
       } else {
         // Continuation page: Minimal subtle runner rule keeping main heading on the first page
-        doc.rect(0, 0, PAGE_W, 24).fill("#E9EDE3");
+        doc.rect(0, 0, PAGE_W, 24).fill(BAND_BG);
         doc
           .moveTo(MARGIN, 24)
           .lineTo(PAGE_W - MARGIN, 24)
